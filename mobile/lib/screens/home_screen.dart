@@ -19,7 +19,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _abaAtual = 0;
   GoogleMapController? _mapController;
-  LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Coordenada padrão: Teresina
+  LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Teresina
   List<Posto> _postos = [];
   bool _isLoading = true;
 
@@ -80,14 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Set<Marker> _criarMarcadores() {
-    Set<Marker> marcadores = {
-      Marker(
-        markerId: const MarkerId('minha_localizacao'),
-        position: _userLocation,
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-        infoWindow: const InfoWindow(title: 'Sua Localização'),
-      ),
-    };
+    Set<Marker> marcadores = {};
 
     for (var p in _postos) {
       marcadores.add(
@@ -219,14 +212,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
         const SizedBox(height: 12),
 
-        // Renderização do Mapa com Marcadores Re-renderizáveis
+        // Mapa Principal
         Expanded(
           child: _isLoading
               ? const Center(child: CircularProgressIndicator())
               : Stack(
                   children: [
                     GoogleMap(
-                      key: ValueKey('mapa_postos_${_postos.length}'), // Força atualização ao receber postos
+                      key: ValueKey('mapa_postos_${_postos.length}'),
                       initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
                       onMapCreated: (c) => _mapController = c,
                       markers: _criarMarcadores(),
