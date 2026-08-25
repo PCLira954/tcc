@@ -79,6 +79,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  double _calcularDistanciaReal(double latDestino, double lngDestino) {
+    double distanciaEmMetros = Geolocator.distanceBetween(
+      _userLocation.latitude,
+      _userLocation.longitude,
+      latDestino,
+      lngDestino,
+    );
+    return distanciaEmMetros / 1000.0;
+  }
+
   Set<Marker> _criarMarcadores() {
     Set<Marker> marcadores = {};
 
@@ -92,10 +102,15 @@ class _HomeScreenState extends State<HomeScreen> {
             title: p.nome,
             snippet: p.endereco,
             onTap: () {
+              double distKm = _calcularDistanciaReal(p.latitude, p.longitude);
+
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => DetalhesPostoScreen(posto: p),
+                  builder: (context) => DetalhesPostoScreen(
+                    posto: p,
+                    distanciaKm: distKm,
+                  ),
                 ),
               );
             },
