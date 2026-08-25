@@ -3,8 +3,10 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
-import '../services/auth_service.dart';
 import '../services/google_route_service.dart';
+import '../services/auth_service.dart';
+import 'detalhes_posto_screen.dart';
+import 'comparar_screen.dart';
 import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -15,29 +17,38 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _abaAtual = 0;
   GoogleMapController? _mapController;
-  LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Teresina
+  LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Coordenada padrão: Teresina
   List<Posto> _postos = [];
   bool _isLoading = true;
-  bool _exibirLista = false;
-  String _combustivelFiltro = 'Gasolina Comum';
-
-  // Controle de Rota
-  Set<Polyline> _polylines = {};
-  String _infoRota = '';
 
   @override
   void initState() {
     super.initState();
-    _carregarDadosIniciais();
+    _carregarDados();
   }
 
-  Future<void> _carregarDadosIniciais() async {
-    _carregarPostos();
-    _obterLocalizacaoUsuario();
+  Future<void> _carregarDados() async {
+    _obterGPS();
+
+    try {
+      final lista = await PostoService.buscarPostos();
+      if (mounted) {
+        setState(() {
+          _postos = lista;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('Erro ao carregar postos: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
-  Future<void> _obterLocalizacaoUsuario() async {
+  Future<void> _obterGPS() async {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) return;
@@ -61,403 +72,280 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _userLocation = LatLng(position.latitude, position.longitude);
         });
-        _mapController?.animateCamera(
-          CameraUpdate.newLatLngZoom(_userLocation, 14.0),
-        );
+        _mapController?.animateCamera(CameraUpdate.newLatLngZoom(_userLocation, 14.0));
       }
     } catch (e) {
-      print('Erro ao obter localização: $e');
+      print('Erro no GPS: $e');
     }
-  }
-
-  Future<void> _carregarPostos() async {
-    try {
-      final listaPostos = await PostoService.buscarPostos();
-      setState(() {
-        _postos = listaPostos;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _tracarRotaGoogle(Posto posto) async {
-    final destino = LatLng(posto.latitude, posto.longitude);
-    final res = await GoogleRouteService.obterRota(_userLocation, destino);
-
-    if (res != null && res.points.isNotEmpty) {
-      setState(() {
-        _polylines = {
-          Polyline(
-            polylineId: const PolylineId('rota_posto'),
-            points: res.points,
-            color: Colors.blueAccent,
-            width: 6,
-          )
-        };
-        _infoRota = '${res.durationText} (${res.distanceText})';
-      });
-
-      _mapController?.animateCamera(
-        CameraUpdate.newLatLngZoom(_userLocation, 13.5),
-      );
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Não foi possível traçar a rota.')),
-        );
-      }
-    }
-  }
-
-  void _limparRota() {
-    setState(() {
-      _polylines.clear();
-      _infoRota = '';
-    });
   }
 
   Set<Marker> _criarMarcadores() {
-    Set<Marker> markers = {
+    Set<Marker> marcadores = {
       Marker(
-        markerId: const MarkerId('usuario'),
+        markerId: const MarkerId('minha_localizacao'),
         position: _userLocation,
         icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
         infoWindow: const InfoWindow(title: 'Sua Localização'),
       ),
     };
 
-    for (var posto in _postos) {
-      markers.add(
+    for (var p in _postos) {
+      marcadores.add(
         Marker(
-          markerId: MarkerId(posto.id),
-          position: LatLng(posto.latitude, posto.longitude),
+          markerId: MarkerId('posto_${p.id}'),
+          position: LatLng(p.latitude, p.longitude),
           icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
           infoWindow: InfoWindow(
-            title: posto.nome,
-            snippet: posto.endereco,
-            onTap: () => _exibirDetalhesPosto(context, posto),
+            title: p.nome,
+            snippet: p.endereco,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => DetalhesPostoScreen(posto: p),
+                ),
+              );
+            },
           ),
         ),
       );
     }
 
-    return markers;
+    return marcadores;
   }
 
   @override
   Widget build(BuildContext context) {
+    List<Widget> telas = [
+      _buildTelaInicio(),
+      CompararScreen(postos: _postos),
+      _buildTelaPerfil(),
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gasolina Fácil'),
-        backgroundColor: Colors.blueAccent,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: Icon(_exibirLista ? Icons.map : Icons.format_list_bulleted),
-            onPressed: () => setState(() => _exibirLista = !_exibirLista),
+      body: SafeArea(child: telas[_abaAtual]),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _abaAtual,
+        onTap: (index) => setState(() => _abaAtual = index),
+        selectedItemColor: const Color(0xFF0052FF),
+        unselectedItemColor: Colors.grey,
+        type: BottomNavigationBarType.fixed,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.location_on), label: 'Início'),
+          BottomNavigationBarItem(icon: Icon(Icons.compare_arrows), label: 'Comparar'),
+          BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Perfil'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTelaInicio() {
+    Posto? postoMaisProximo = _postos.isNotEmpty ? _postos.first : null;
+
+    return Column(
+      children: [
+        // Topo da Tela
+        Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.local_gas_station, color: Colors.green, size: 20),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text('Gasolina Fácil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  const Row(
+                    children: [
+                      Icon(Icons.location_on, size: 14, color: Colors.green),
+                      SizedBox(width: 4),
+                      Text('Teresina - PI', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                    ],
+                  )
+                ],
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: _carregarDados,
+              )
+            ],
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _carregarPostos),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () async {
-              await AuthService.logout();
-              if (mounted) {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                );
-              }
-            },
+        ),
+
+        // Barra de Pesquisa
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Buscar postos ou endereço...',
+              prefixIcon: const Icon(Icons.search, color: Colors.grey),
+              suffixIcon: IconButton(icon: const Icon(Icons.tune, color: Color(0xFF0052FF)), onPressed: () {}),
+              filled: true,
+              fillColor: const Color(0xFFF1F3F5),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Cards de Estatísticas do Topo
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              _buildStatCard('Menor Preço', 'R\$ 5,55/L', 'Posto Maranhão', Colors.green),
+              const SizedBox(width: 10),
+              _buildStatCard('Média Local', 'R\$ 5,72/L', 'Gasolina', Colors.blue),
+              const SizedBox(width: 10),
+              _buildStatCard('Postos', '${_postos.length}', 'próximos', Colors.orange),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Renderização do Mapa com Marcadores Re-renderizáveis
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : Stack(
+                  children: [
+                    GoogleMap(
+                      key: ValueKey('mapa_postos_${_postos.length}'), // Força atualização ao receber postos
+                      initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
+                      onMapCreated: (c) => _mapController = c,
+                      markers: _criarMarcadores(),
+                      myLocationEnabled: true,
+                      myLocationButtonEnabled: true,
+                    ),
+
+                    if (postoMaisProximo != null)
+                      Positioned(
+                        bottom: 12,
+                        left: 16,
+                        right: 16,
+                        child: Card(
+                          shape: RoundedRectangleBorder(
+                            side: const BorderSide(color: Colors.green, width: 1.5),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12.0),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.circle, size: 8, color: Colors.green),
+                                    SizedBox(width: 6),
+                                    Text('Posto mais próximo', style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(postoMaisProximo.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                    const Text('R\$ 5,79/L', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16)),
+                                  ],
+                                ),
+                                Text('📍 ${postoMaisProximo.endereco}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
+                                        icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
+                                        label: const Text('Como Chegar', style: TextStyle(color: Colors.white)),
+                                        onPressed: () {
+                                          GoogleRouteService.abrirNavegacaoExterna(postoMaisProximo.latitude, postoMaisProximo.longitude);
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    OutlinedButton.icon(
+                                      icon: const Icon(Icons.tune, size: 16, color: Colors.black87),
+                                      label: const Text('Comparar', style: TextStyle(color: Colors.black87)),
+                                      onPressed: () => setState(() => _abaAtual = 1),
+                                    ),
+                                  ],
+                                )
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTelaPerfil() {
+    return Padding(
+      padding: const EdgeInsets.all(24.0),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const CircleAvatar(radius: 40, backgroundColor: Color(0xFF0052FF), child: Icon(Icons.person, size: 50, color: Colors.white)),
+          const SizedBox(height: 16),
+          const Text('Usuário Gasolina Fácil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 30),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+              icon: const Icon(Icons.logout),
+              label: const Text('Sair da Conta'),
+              onPressed: () async {
+                await AuthService.logout();
+                if (mounted) {
+                  Navigator.pushReplacement(context, MaterialPageRoute(builder: (c) => const LoginScreen()));
+                }
+              },
+            ),
           )
         ],
       ),
-      body: Stack(
+    );
+  }
+
+  Widget _buildStatCard(String titulo, String valor, String sub, Color cor) {
+    return Container(
+      width: 110,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: cor.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                color: Colors.blue.shade50,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Filtrar por:', style: TextStyle(fontWeight: FontWeight.bold)),
-                    DropdownButton<String>(
-                      value: _combustivelFiltro,
-                      items: ['Gasolina Comum', 'Gasolina Aditivada', 'Etanol', 'Diesel S10']
-                          .map((item) => DropdownMenuItem(value: item, child: Text(item)))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _combustivelFiltro = val);
-                      },
-                    )
-                  ],
-                ),
-              ),
-              Expanded(
-                child: _isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _exibirLista
-                        ? _buildListView()
-                        : GoogleMap(
-                            initialCameraPosition: CameraPosition(
-                              target: _userLocation,
-                              zoom: 14.0,
-                            ),
-                            onMapCreated: (controller) => _mapController = controller,
-                            markers: _criarMarcadores(),
-                            polylines: _polylines,
-                            myLocationEnabled: true,
-                            myLocationButtonEnabled: false,
-                          ),
-              ),
-            ],
-          ),
-          if (_infoRota.isNotEmpty)
-            Positioned(
-              top: 60,
-              left: 16,
-              right: 16,
-              child: Card(
-                color: Colors.blueAccent,
-                elevation: 6,
-                child: ListTile(
-                  leading: const Icon(Icons.directions_car, color: Colors.white),
-                  title: Text(
-                    'Tempo estimado: $_infoRota',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    onPressed: _limparRota,
-                  ),
-                ),
-              ),
-            )
+          Text(titulo, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+          const SizedBox(height: 2),
+          Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: cor)),
+          Text(sub, style: const TextStyle(fontSize: 10, color: Colors.grey)),
         ],
       ),
-      floatingActionButton: !_exibirLista
-          ? FloatingActionButton(
-              onPressed: _obterLocalizacaoUsuario,
-              child: const Icon(Icons.gps_fixed),
-            )
-          : null,
-    );
-  }
-
-  Widget _buildListView() {
-    return ListView.builder(
-      itemCount: _postos.length,
-      itemBuilder: (context, index) {
-        final posto = _postos[index];
-        final comb = posto.combustiveis.firstWhere(
-          (c) => c.nome == _combustivelFiltro,
-          orElse: () => Combustivel(nome: _combustivelFiltro, preco: 0.0),
-        );
-
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: ListTile(
-            leading: const CircleAvatar(
-              backgroundColor: Colors.blueAccent,
-              child: Icon(Icons.local_gas_station, color: Colors.white),
-            ),
-            title: Text(posto.nome, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(posto.endereco),
-            trailing: Text(
-              comb.preco > 0 ? 'R\$ ${comb.preco.toStringAsFixed(2)}' : 'N/I',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green),
-            ),
-            onTap: () => _exibirDetalhesPosto(context, posto),
-          ),
-        );
-      },
-    );
-  }
-
-  void _exibirDetalhesPosto(BuildContext context, Posto posto) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20.0,
-            right: 20.0,
-            top: 20.0,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20.0,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(posto.nome, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 5),
-              Text('${posto.endereco} - ${posto.bairro}'),
-              const Divider(height: 25),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: const Icon(Icons.directions, size: 18),
-                      label: const Text('Traçar Rota'),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _tracarRotaGoogle(posto);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.blue.shade100,
-                    ),
-                    icon: const Icon(Icons.navigation, color: Colors.blueAccent),
-                    tooltip: 'Abrir no Google Maps',
-                    onPressed: () {
-                      Navigator.pop(context);
-                      GoogleRouteService.abrirNavegacaoExterna(posto.latitude, posto.longitude);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blueAccent,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Atualizar'),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _exibirFormularioAtualizacao(context, posto);
-                    },
-                  )
-                ],
-              ),
-              const SizedBox(height: 15),
-              posto.combustiveis.isEmpty
-                  ? const Text('Nenhum preço informado ainda.')
-                  : Column(
-                      children: posto.combustiveis.map((c) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4.0),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(c.nome, style: const TextStyle(fontSize: 15)),
-                              Text(
-                                'R\$ ${c.preco.toStringAsFixed(2)}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.green,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _exibirFormularioAtualizacao(BuildContext context, Posto posto) {
-    int combustivelSelecionado = 1;
-    final TextEditingController precoController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20.0,
-                right: 20.0,
-                top: 20.0,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20.0,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Atualizar Preço - ${posto.nome}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 15),
-                  DropdownButtonFormField<int>(
-                    value: combustivelSelecionado,
-                    decoration: const InputDecoration(labelText: 'Combustível', border: OutlineInputBorder()),
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('Gasolina Comum')),
-                      DropdownMenuItem(value: 2, child: Text('Gasolina Aditivada')),
-                      DropdownMenuItem(value: 3, child: Text('Etanol')),
-                      DropdownMenuItem(value: 4, child: Text('Diesel S10')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setModalState(() => combustivelSelecionado = val);
-                    },
-                  ),
-                  const SizedBox(height: 15),
-                  TextField(
-                    controller: precoController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Novo Preço (R\$)', hintText: 'Ex: 5.89', border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
-                      onPressed: () async {
-                        final String precoTexto = precoController.text.replaceAll(',', '.');
-                        final double? preco = double.tryParse(precoTexto);
-
-                        if (preco == null || preco <= 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Informe um preço válido.')));
-                          return;
-                        }
-
-                        final sucesso = await PostoService.atualizarPreco(
-                          postoId: posto.id,
-                          combustivelId: combustivelSelecionado,
-                          preco: preco,
-                        );
-
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                          if (sucesso) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preço atualizado com sucesso!')));
-                            _carregarPostos();
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Erro ao atualizar o preço.')));
-                          }
-                        }
-                      },
-                      child: const Text('Salvar Preço', style: TextStyle(fontSize: 16)),
-                    ),
-                  )
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }

@@ -1,13 +1,19 @@
 class Combustivel {
   final String nome;
   final double preco;
+  final double variacao;
 
-  Combustivel({required this.nome, required this.preco});
+  Combustivel({
+    required this.nome,
+    required this.preco,
+    this.variacao = 0.0,
+  });
 
   factory Combustivel.fromJson(Map<String, dynamic> json) {
     return Combustivel(
-      nome: json['combustivel'] ?? '',
-      preco: double.parse(json['preco'].toString()),
+      nome: json['nome'] ?? json['combustivel'] ?? 'Combustível',
+      preco: json['preco'] != null ? double.parse(json['preco'].toString()) : 0.0,
+      variacao: json['variacao'] != null ? double.parse(json['variacao'].toString()) : 0.0,
     );
   }
 }
@@ -20,6 +26,10 @@ class Posto {
   final String cidade;
   final double latitude;
   final double longitude;
+  final double avaliacao;
+  final int totalAvaliacoes;
+  final String telefone;
+  final String horario;
   final List<Combustivel> combustiveis;
 
   Posto({
@@ -30,24 +40,30 @@ class Posto {
     required this.cidade,
     required this.latitude,
     required this.longitude,
+    this.avaliacao = 4.5,
+    this.totalAvaliacoes = 124,
+    this.telefone = '(86) 3221-4455',
+    this.horario = '24 horas',
     required this.combustiveis,
   });
 
   factory Posto.fromJson(Map<String, dynamic> json) {
-    var listCombustiveis = json['combustiveis'] as List?;
-    List<Combustivel> listaTratada = listCombustiveis != null
-        ? listCombustiveis.map((i) => Combustivel.fromJson(i)).toList()
-        : [];
+    var list = json['combustiveis'] as List? ?? [];
+    List<Combustivel> combustiveisList = list.map((i) => Combustivel.fromJson(i)).toList();
 
     return Posto(
-      id: json['id'],
-      nome: json['nome'],
-      endereco: json['endereco'],
+      id: json['id'] != null ? json['id'].toString() : '0',
+      nome: json['nome'] ?? 'Posto',
+      endereco: json['endereco'] ?? '',
       bairro: json['bairro'] ?? '',
       cidade: json['cidade'] ?? 'Teresina',
-      latitude: double.parse(json['latitude'].toString()),
-      longitude: double.parse(json['longitude'].toString()),
-      combustiveis: listaTratada,
+      latitude: json['latitude'] != null ? double.parse(json['latitude'].toString()) : -5.0889,
+      longitude: json['longitude'] != null ? double.parse(json['longitude'].toString()) : -42.8019,
+      avaliacao: json['avaliacao'] != null ? double.parse(json['avaliacao'].toString()) : 4.5,
+      totalAvaliacoes: json['total_avaliacoes'] != null ? int.parse(json['total_avaliacoes'].toString()) : 124,
+      telefone: json['telefone'] ?? '(86) 3221-4455',
+      horario: json['horario'] ?? '24 horas',
+      combustiveis: combustiveisList,
     );
   }
 }
