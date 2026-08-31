@@ -21,7 +21,7 @@ class _HomeScreenState extends State<HomeScreen> {
   GoogleMapController? _mapController;
   LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Teresina
   List<Posto> _postos = [];
-  Posto? _postoSelecionado; // Guarda o posto clicado pelo usuário
+  Posto? _postoSelecionado;
   Set<Polyline> _polylines = {};
   bool _isLoading = true;
   bool _desenhandoRota = false;
@@ -41,7 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _postos = lista;
           if (_postos.isNotEmpty) {
-            _postoSelecionado = _postos.first; // Padrão: primeiro posto da lista
+            _postoSelecionado = _postos.first;
           }
           _isLoading = false;
         });
@@ -107,7 +107,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _desenhandoRota = false;
       });
 
-      // Centraliza a câmera enquadrando a localização do usuário e o posto
       double minLat = _userLocation.latitude < destino.latitude ? _userLocation.latitude : destino.latitude;
       double maxLat = _userLocation.latitude > destino.latitude ? _userLocation.latitude : destino.latitude;
       double minLng = _userLocation.longitude < destino.longitude ? _userLocation.longitude : destino.longitude;
@@ -153,7 +152,6 @@ class _HomeScreenState extends State<HomeScreen> {
             _postoSelecionado?.id == p.id ? BitmapDescriptor.hueBlue : BitmapDescriptor.hueRed,
           ),
           onTap: () {
-            // Quando clica no marcador, seleciona este posto específico
             setState(() {
               _postoSelecionado = p;
             });
@@ -164,7 +162,6 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () async {
               double distKm = _calcularDistanciaReal(p.latitude, p.longitude);
 
-              // Abre tela de detalhes e aguarda se o usuário pediu navegação
               final postoParaNavegar = await Navigator.push<Posto>(
                 context,
                 MaterialPageRoute(
@@ -225,6 +222,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 polylines: _polylines,
                 myLocationEnabled: true,
                 myLocationButtonEnabled: true,
+                // AFUTA OS BOTÕES NATIVOS (BÚSSOLA E MINHA LOCALIZAÇÃO) PARA FORA DAS BARRAS FLOUTANTES
+                padding: EdgeInsets.only(
+                  top: 75.0, // Afasta do topo (abaixo da barra de pesquisa)
+                  bottom: _postoSelecionado != null ? 150.0 : 20.0, // Afasta do rodapé (acima do card)
+                ),
               ),
 
               // Barra Superior
@@ -357,7 +359,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                   icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
                                   label: const Text('Como Chegar', style: TextStyle(color: Colors.white)),
                                   onPressed: () {
-                                    // Traça a rota exatamente para o posto selecionado no card
                                     _tracarRotaInterna(_postoSelecionado!);
                                   },
                                 ),
