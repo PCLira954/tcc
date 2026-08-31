@@ -3,7 +3,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
-import '../services/google_route_service.dart';
+import '../services/route_service.dart';
 import '../services/auth_service.dart';
 import 'detalhes_posto_screen.dart';
 import 'comparar_screen.dart';
@@ -21,7 +21,10 @@ class _HomeScreenState extends State<HomeScreen> {
   GoogleMapController? _mapController;
   LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Teresina
   List<Posto> _postos = [];
+  Posto? _postoSelecionado; // Guarda o posto clicado pelo usuário
+  Set<Polyline> _polylines = {};
   bool _isLoading = true;
+  bool _desenhandoRota = false;
 
   @override
   void initState() {
@@ -37,6 +40,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() {
           _postos = lista;
+          if (_postos.isNotEmpty) {
+            _postoSelecionado = _postos.first; // Padrão: primeiro posto da lista
+          }
           _isLoading = false;
         });
       }
@@ -79,6 +85,52 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _tracarRotaInterna(Posto posto) async {
+    setState(() {
+      _postoSelecionado = posto;
+      _desenhandoRota = true;
+    });
+
+    LatLng destino = LatLng(posto.latitude, posto.longitude);
+    List<LatLng> pontos = await RouteService.obterPontosDaRota(_userLocation, destino);
+
+    if (pontos.isNotEmpty && mounted) {
+      setState(() {
+        _polylines = {
+          Polyline(
+            polylineId: const PolylineId('rota_posto'),
+            points: pontos,
+            color: const Color(0xFF0052FF),
+            width: 5,
+          )
+        };
+        _desenhandoRota = false;
+      });
+
+      // Centraliza a câmera enquadrando a localização do usuário e o posto
+      double minLat = _userLocation.latitude < destino.latitude ? _userLocation.latitude : destino.latitude;
+      double maxLat = _userLocation.latitude > destino.latitude ? _userLocation.latitude : destino.latitude;
+      double minLng = _userLocation.longitude < destino.longitude ? _userLocation.longitude : destino.longitude;
+      double maxLng = _userLocation.longitude > destino.longitude ? _userLocation.longitude : destino.longitude;
+
+      LatLngBounds bounds = LatLngBounds(
+        southwest: LatLng(minLat, minLng),
+        northeast: LatLng(maxLat, maxLng),
+      );
+
+      _mapController?.animateCamera(CameraUpdate.newLatLngBounds(bounds, 70));
+    } else {
+      if (mounted) setState(() => _desenhandoRota = false);
+    }
+  }
+
+  void _limparRota() {
+    setState(() {
+      _polylines.clear();
+    });
+    _mapController?.animateCamera(CameraUpdate.newLatLngZoom(_userLocation, 14.0));
+  }
+
   double _calcularDistanciaReal(double latDestino, double lngDestino) {
     double distanciaEmMetros = Geolocator.distanceBetween(
       _userLocation.latitude,
@@ -97,14 +149,23 @@ class _HomeScreenState extends State<HomeScreen> {
         Marker(
           markerId: MarkerId('posto_${p.id}'),
           position: LatLng(p.latitude, p.longitude),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+          icon: BitmapDescriptor.defaultMarkerWithHue(
+            _postoSelecionado?.id == p.id ? BitmapDescriptor.hueBlue : BitmapDescriptor.hueRed,
+          ),
+          onTap: () {
+            // Quando clica no marcador, seleciona este posto específico
+            setState(() {
+              _postoSelecionado = p;
+            });
+          },
           infoWindow: InfoWindow(
             title: p.nome,
             snippet: p.endereco,
-            onTap: () {
+            onTap: () async {
               double distKm = _calcularDistanciaReal(p.latitude, p.longitude);
 
-              Navigator.push(
+              // Abre tela de detalhes e aguarda se o usuário pediu navegação
+              final postoParaNavegar = await Navigator.push<Posto>(
                 context,
                 MaterialPageRoute(
                   builder: (context) => DetalhesPostoScreen(
@@ -113,6 +174,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               );
+
+              if (postoParaNavegar != null) {
+                _tracarRotaInterna(postoParaNavegar);
+              }
             },
           ),
         ),
@@ -148,23 +213,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildTelaInicio() {
-    Posto? postoMaisProximo = _postos.isNotEmpty ? _postos.first : null;
-
     return _isLoading
         ? const Center(child: CircularProgressIndicator())
         : Stack(
             children: [
-              // Mapa ocupando 100% da tela
               GoogleMap(
                 key: ValueKey('mapa_postos_${_postos.length}'),
                 initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
                 onMapCreated: (c) => _mapController = c,
                 markers: _criarMarcadores(),
+                polylines: _polylines,
                 myLocationEnabled: true,
                 myLocationButtonEnabled: true,
               ),
 
-              // Topo Flutuante: Barra de Pesquisa + Botão de Recarregar
+              // Barra Superior
               Positioned(
                 top: 12,
                 left: 16,
@@ -177,21 +240,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: const [
-                            BoxShadow(
-                              color: Colors.black12,
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            )
+                            BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
                           ],
                         ),
                         child: TextField(
                           decoration: InputDecoration(
                             hintText: 'Buscar postos ou endereço...',
                             prefixIcon: const Icon(Icons.search, color: Colors.grey),
-                            suffixIcon: IconButton(
-                              icon: const Icon(Icons.tune, color: Color(0xFF0052FF)),
-                              onPressed: () {},
-                            ),
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(vertical: 14),
                           ),
@@ -199,29 +254,54 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black12,
-                            blurRadius: 8,
-                            offset: Offset(0, 2),
-                          )
-                        ],
+                    if (_polylines.isNotEmpty)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.close, color: Colors.white),
+                          onPressed: _limparRota,
+                        ),
+                      )
+                    else
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
+                          ],
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.refresh, color: Color(0xFF0052FF)),
+                          onPressed: _carregarDados,
+                        ),
                       ),
-                      child: IconButton(
-                        icon: const Icon(Icons.refresh, color: Color(0xFF0052FF)),
-                        onPressed: _carregarDados,
-                      ),
-                    ),
                   ],
                 ),
               ),
 
-              // Card do Posto Mais Próximo no Rodapé
-              if (postoMaisProximo != null)
+              if (_desenhandoRota)
+                const Positioned(
+                  top: 80,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Chip(
+                      avatar: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      label: Text('Calculando rota...'),
+                    ),
+                  ),
+                ),
+
+              // Card Dinâmico do Posto Selecionado
+              if (_postoSelecionado != null)
                 Positioned(
                   bottom: 12,
                   left: 16,
@@ -229,7 +309,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Card(
                     elevation: 6,
                     shape: RoundedRectangleBorder(
-                      side: const BorderSide(color: Colors.green, width: 1.5),
+                      side: const BorderSide(color: Color(0xFF0052FF), width: 1.5),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Padding(
@@ -238,22 +318,36 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.circle, size: 8, color: Colors.green),
-                              SizedBox(width: 6),
-                              Text('Posto mais próximo', style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
+                              const Icon(Icons.circle, size: 8, color: Color(0xFF0052FF)),
+                              const SizedBox(width: 6),
+                              Text(
+                                _postoSelecionado == _postos.first ? 'Posto Mais Próximo' : 'Posto Selecionado',
+                                style: const TextStyle(color: Color(0xFF0052FF), fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(postoMaisProximo.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                              const Text('R\$ 5,79/L', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16)),
+                              Expanded(
+                                child: Text(
+                                  _postoSelecionado!.nome,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                _postoSelecionado!.combustiveis.isNotEmpty
+                                    ? 'R\$ ${_postoSelecionado!.combustiveis.first.preco.toStringAsFixed(2)}'
+                                    : '',
+                                style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16),
+                              ),
                             ],
                           ),
-                          Text('📍 ${postoMaisProximo.endereco}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                          Text('📍 ${_postoSelecionado!.endereco}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
                           const SizedBox(height: 10),
                           Row(
                             children: [
@@ -263,7 +357,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
                                   label: const Text('Como Chegar', style: TextStyle(color: Colors.white)),
                                   onPressed: () {
-                                    GoogleRouteService.abrirNavegacaoExterna(postoMaisProximo.latitude, postoMaisProximo.longitude);
+                                    // Traça a rota exatamente para o posto selecionado no card
+                                    _tracarRotaInterna(_postoSelecionado!);
                                   },
                                 ),
                               ),
