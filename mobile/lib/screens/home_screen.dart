@@ -150,161 +150,138 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildTelaInicio() {
     Posto? postoMaisProximo = _postos.isNotEmpty ? _postos.first : null;
 
-    return Column(
-      children: [
-        // Topo da Tela
-        Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : Stack(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Colors.green.shade100,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.local_gas_station, color: Colors.green, size: 20),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text('Gasolina Fácil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  const Row(
-                    children: [
-                      Icon(Icons.location_on, size: 14, color: Colors.green),
-                      SizedBox(width: 4),
-                      Text('Teresina - PI', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                    ],
-                  )
-                ],
+              // Mapa ocupando 100% da tela
+              GoogleMap(
+                key: ValueKey('mapa_postos_${_postos.length}'),
+                initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
+                onMapCreated: (c) => _mapController = c,
+                markers: _criarMarcadores(),
+                myLocationEnabled: true,
+                myLocationButtonEnabled: true,
               ),
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                onPressed: _carregarDados,
-              )
-            ],
-          ),
-        ),
 
-        // Barra de Pesquisa
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: TextField(
-            decoration: InputDecoration(
-              hintText: 'Buscar postos ou endereço...',
-              prefixIcon: const Icon(Icons.search, color: Colors.grey),
-              suffixIcon: IconButton(icon: const Icon(Icons.tune, color: Color(0xFF0052FF)), onPressed: () {}),
-              filled: true,
-              fillColor: const Color(0xFFF1F3F5),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Cards de Estatísticas do Topo
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              _buildStatCard('Menor Preço', 'R\$ 5,55/L', 'Posto Maranhão', Colors.green),
-              const SizedBox(width: 10),
-              _buildStatCard('Média Local', 'R\$ 5,72/L', 'Gasolina', Colors.blue),
-              const SizedBox(width: 10),
-              _buildStatCard('Postos', '${_postos.length}', 'próximos', Colors.orange),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Mapa Principal
-        Expanded(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : Stack(
+              // Topo Flutuante: Barra de Pesquisa + Botão de Recarregar
+              Positioned(
+                top: 12,
+                left: 16,
+                right: 16,
+                child: Row(
                   children: [
-                    GoogleMap(
-                      key: ValueKey('mapa_postos_${_postos.length}'),
-                      initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
-                      onMapCreated: (c) => _mapController = c,
-                      markers: _criarMarcadores(),
-                      myLocationEnabled: true,
-                      myLocationButtonEnabled: true,
-                    ),
-
-                    if (postoMaisProximo != null)
-                      Positioned(
-                        bottom: 12,
-                        left: 16,
-                        right: 16,
-                        child: Card(
-                          shape: RoundedRectangleBorder(
-                            side: const BorderSide(color: Colors.green, width: 1.5),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12.0),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Row(
-                                  children: [
-                                    Icon(Icons.circle, size: 8, color: Colors.green),
-                                    SizedBox(width: 6),
-                                    Text('Posto mais próximo', style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(postoMaisProximo.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                    const Text('R\$ 5,79/L', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16)),
-                                  ],
-                                ),
-                                Text('📍 ${postoMaisProximo.endereco}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
-                                        icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
-                                        label: const Text('Como Chegar', style: TextStyle(color: Colors.white)),
-                                        onPressed: () {
-                                          GoogleRouteService.abrirNavegacaoExterna(postoMaisProximo.latitude, postoMaisProximo.longitude);
-                                        },
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    OutlinedButton.icon(
-                                      icon: const Icon(Icons.tune, size: 16, color: Colors.black87),
-                                      label: const Text('Comparar', style: TextStyle(color: Colors.black87)),
-                                      onPressed: () => setState(() => _abaAtual = 1),
-                                    ),
-                                  ],
-                                )
-                              ],
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 8,
+                              offset: Offset(0, 2),
+                            )
+                          ],
+                        ),
+                        child: TextField(
+                          decoration: InputDecoration(
+                            hintText: 'Buscar postos ou endereço...',
+                            prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.tune, color: Color(0xFF0052FF)),
+                              onPressed: () {},
                             ),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 14),
                           ),
                         ),
-                      )
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          )
+                        ],
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.refresh, color: Color(0xFF0052FF)),
+                        onPressed: _carregarDados,
+                      ),
+                    ),
                   ],
                 ),
-        ),
-      ],
-    );
+              ),
+
+              // Card do Posto Mais Próximo no Rodapé
+              if (postoMaisProximo != null)
+                Positioned(
+                  bottom: 12,
+                  left: 16,
+                  right: 16,
+                  child: Card(
+                    elevation: 6,
+                    shape: RoundedRectangleBorder(
+                      side: const BorderSide(color: Colors.green, width: 1.5),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.circle, size: 8, color: Colors.green),
+                              SizedBox(width: 6),
+                              Text('Posto mais próximo', style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(postoMaisProximo.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              const Text('R\$ 5,79/L', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 16)),
+                            ],
+                          ),
+                          Text('📍 ${postoMaisProximo.endereco}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
+                                  icon: const Icon(Icons.navigation, size: 16, color: Colors.white),
+                                  label: const Text('Como Chegar', style: TextStyle(color: Colors.white)),
+                                  onPressed: () {
+                                    GoogleRouteService.abrirNavegacaoExterna(postoMaisProximo.latitude, postoMaisProximo.longitude);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.tune, size: 16, color: Colors.black87),
+                                label: const Text('Comparar', style: TextStyle(color: Colors.black87)),
+                                onPressed: () => setState(() => _abaAtual = 1),
+                              ),
+                            ],
+                          )
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+            ],
+          );
   }
 
   Widget _buildTelaPerfil() {
@@ -332,26 +309,6 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
           )
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String titulo, String valor, String sub, Color cor) {
-    return Container(
-      width: 110,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: cor.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(titulo, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-          const SizedBox(height: 2),
-          Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: cor)),
-          Text(sub, style: const TextStyle(fontSize: 10, color: Colors.grey)),
         ],
       ),
     );

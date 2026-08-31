@@ -4,7 +4,7 @@ import '../models/posto_model.dart';
 
 class PostoService {
   // ATENÇÃO: Substitua pelo IP da sua máquina no ipconfig (ex: 192.168.1.15)
-  static const String baseUrl = 'http://192.168.0.106:3000/api';
+  static const String baseUrl = 'http://192.168.0.115:3000/api';
 
   static Future<List<Posto>> buscarPostos() async {
     try {
