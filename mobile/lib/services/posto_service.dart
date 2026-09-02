@@ -27,22 +27,30 @@ class PostoService {
   }
 
   static Future<bool> atualizarPreco({
-    required String postoId,
+    required int postoId,
     required int combustivelId,
     required double preco,
   }) async {
+    // Validação de segurança no app
+    if (preco <= 0 || preco > 10.00) {
+      print('Preço fora do limite permitido (R\$ 0.01 a R\$ 10.00)');
+      return false;
+    }
+
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/postos/$postoId/precos'),
+        Uri.parse('$baseUrl/postos/preco'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
+          'posto_id': postoId,
           'combustivel_id': combustivelId,
           'preco': preco,
         }),
       );
+
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      print('Erro ao atualizar preço: $e');
+      print('Erro de conexão ao atualizar preço: $e');
       return false;
     }
   }

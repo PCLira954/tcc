@@ -16,6 +16,7 @@ router.get('/', async (req, res) => {
         p.longitude,
         json_agg(
           json_build_object(
+            'id', c.id,
             'combustivel', c.nome,
             'preco', pr.preco,
             'atualizado_em', pr.atualizado_em
@@ -39,8 +40,17 @@ router.get('/', async (req, res) => {
 router.post('/preco', async (req, res) => {
   const { posto_id, combustivel_id, preco } = req.body;
 
-  if (!posto_id || !combustivel_id || !preco) {
+  // 1. Validação de presença dos campos
+  if (!posto_id || !combustivel_id || preco === undefined || preco === null) {
     return res.status(400).json({ error: 'Todos os campos são obrigatórios.' });
+  }
+
+  // 2. Trava de Segurança: Valor numérico entre R$ 0,01 e R$ 10,00
+  const precoNum = parseFloat(preco);
+  if (isNaN(precoNum) || precoNum <= 0 || precoNum > 10.00) {
+    return res.status(400).json({ 
+      error: 'Preço inválido. O valor deve estar entre R$ 0,01 e R$ 10,00.' 
+    });
   }
 
   try {
@@ -53,7 +63,7 @@ router.post('/preco', async (req, res) => {
         atualizado_em = CURRENT_TIMESTAMP;
     `;
 
-    await db.query(queryText, [posto_id, combustivel_id, preco]);
+    await db.query(queryText, [posto_id, combustivel_id, precoNum]);
     res.status(200).json({ message: 'Preço atualizado com sucesso!' });
   } catch (error) {
     console.error('Erro ao atualizar preço:', error);

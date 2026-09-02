@@ -1,9 +1,11 @@
 class Combustivel {
+  final int id;
   final String nome;
-  final double preco;
+  double preco; // Removido o final para permitir alteração
   final double variacao;
 
   Combustivel({
+    required this.id,
     required this.nome,
     required this.preco,
     this.variacao = 0.0,
@@ -11,6 +13,7 @@ class Combustivel {
 
   factory Combustivel.fromJson(Map<String, dynamic> json) {
     return Combustivel(
+      id: json['id'] != null ? int.parse(json['id'].toString()) : 0,
       nome: json['nome'] ?? json['combustivel'] ?? 'Combustível',
       preco: json['preco'] != null ? double.parse(json['preco'].toString()) : 0.0,
       variacao: json['variacao'] != null ? double.parse(json['variacao'].toString()) : 0.0,

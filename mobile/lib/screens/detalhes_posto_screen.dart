@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/posto_model.dart';
+import '../services/posto_service.dart';
 
-class DetalhesPostoScreen extends StatelessWidget {
+class DetalhesPostoScreen extends StatefulWidget {
   final Posto posto;
   final double distanciaKm;
 
@@ -12,13 +14,117 @@ class DetalhesPostoScreen extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    // Tratamento seguro para campos opcionais do modelo
-    final double avaliacaoExibicao = (posto as dynamic).avaliacao ?? 4.5;
-    final int totalAvaliacoesExibicao = (posto as dynamic).totalAvaliacoes ?? 124;
-    final String telefoneExibicao = (posto as dynamic).telefone ?? '(86) 3221-4455';
-    final String horarioExibicao = (posto as dynamic).horario ?? '24 horas';
+  State<DetalhesPostoScreen> createState() => _DetalhesPostoScreenState();
+}
 
+class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
+  void _abrirModalAtualizarPreco(Combustivel comb) {
+    final controller = TextEditingController(text: comb.preco.toStringAsFixed(2));
+    final formKey = GlobalKey<FormState>();
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text('Atualizar ${comb.nome}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Informe o novo preço do combustível neste posto:',
+                  style: TextStyle(fontSize: 13, color: Colors.grey),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*[\.\,]?\d{0,2}')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Preço por Litro (R\$)',
+                    prefixText: 'R\$ ',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Informe um valor';
+                    }
+                    double? parsed = double.tryParse(value.replaceAll(',', '.'));
+                    if (parsed == null) {
+                      return 'Valor inválido';
+                    }
+                    if (parsed <= 0) {
+                      return 'O valor deve ser maior que zero';
+                    }
+                    if (parsed > 10.00) {
+                      return 'O preço máximo permitido é R\$ 10,00';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '⚠️ Limite máximo permitido: R\$ 10,00/L',
+                  style: TextStyle(fontSize: 11, color: Colors.orange, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
+              onPressed: () async {
+                if (formKey.currentState!.validate()) {
+                  double novoPreco = double.parse(controller.text.replaceAll(',', '.'));
+                  Navigator.pop(context);
+
+                  bool sucesso = await PostoService.atualizarPreco(
+                    postoId: int.parse(widget.posto.id),
+                    combustivelId: comb.id,
+                    preco: novoPreco,
+                  );
+
+                  if (mounted) {
+                    if (sucesso) {
+                      setState(() {
+                        comb.preco = novoPreco;
+                      });
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Preço atualizado com sucesso!'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Erro ao atualizar preço no servidor.'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                }
+              },
+              child: const Text('Salvar', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
@@ -45,7 +151,7 @@ class DetalhesPostoScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              posto.nome,
+              widget.posto.nome,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 6),
@@ -55,7 +161,7 @@ class DetalhesPostoScreen extends StatelessWidget {
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    '${posto.endereco} - ${posto.bairro}',
+                    '${widget.posto.endereco} - ${widget.posto.bairro}',
                     style: const TextStyle(color: Colors.grey),
                   ),
                 ),
@@ -67,14 +173,14 @@ class DetalhesPostoScreen extends StatelessWidget {
                 const Icon(Icons.star, size: 18, color: Colors.amber),
                 const SizedBox(width: 4),
                 Text(
-                  '$avaliacaoExibicao ($totalAvaliacoesExibicao avaliações)',
+                  '${widget.posto.avaliacao} (${widget.posto.totalAvaliacoes} avaliações)',
                   style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(width: 16),
                 const Icon(Icons.near_me_outlined, size: 16, color: Colors.green),
                 const SizedBox(width: 4),
                 Text(
-                  '${distanciaKm.toStringAsFixed(1)} km',
+                  '${widget.distanciaKm.toStringAsFixed(1)} km',
                   style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
                 ),
               ],
@@ -89,13 +195,13 @@ class DetalhesPostoScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'Atualizado recentemente',
+                  'Toque no ícone para editar',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            ...posto.combustiveis.map((c) => _buildCardPreco(c)).toList(),
+            ...widget.posto.combustiveis.map((c) => _buildCardPreco(c)).toList(),
 
             const SizedBox(height: 24),
             const Text(
@@ -105,12 +211,12 @@ class DetalhesPostoScreen extends StatelessWidget {
             const SizedBox(height: 12),
             ListTile(
               leading: const Icon(Icons.phone_outlined, color: Colors.grey),
-              title: Text(telefoneExibicao),
+              title: Text(widget.posto.telefone),
               contentPadding: EdgeInsets.zero,
             ),
             ListTile(
               leading: const Icon(Icons.access_time, color: Colors.grey),
-              title: Text(horarioExibicao),
+              title: Text(widget.posto.horario),
               contentPadding: EdgeInsets.zero,
             ),
             const SizedBox(height: 20),
@@ -128,8 +234,7 @@ class DetalhesPostoScreen extends StatelessWidget {
                   style: TextStyle(color: Colors.white, fontSize: 16),
                 ),
                 onPressed: () {
-                  // Retorna o posto selecionado para a HomeScreen traçar a rota interna
-                  Navigator.pop(context, posto);
+                  Navigator.pop(context, widget.posto);
                 },
               ),
             )
@@ -140,8 +245,7 @@ class DetalhesPostoScreen extends StatelessWidget {
   }
 
   Widget _buildCardPreco(Combustivel comb) {
-    double variacao = (comb as dynamic).variacao ?? 0.0;
-    bool emQueda = variacao <= 0;
+    bool emQueda = comb.variacao <= 0;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -182,11 +286,16 @@ class DetalhesPostoScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  '${variacao > 0 ? "+" : ""}${variacao.toStringAsFixed(2)}',
+                  '${comb.variacao > 0 ? "+" : ""}${comb.variacao.toStringAsFixed(2)}',
                   style: TextStyle(
                     color: emQueda ? Colors.green : Colors.red,
                     fontWeight: FontWeight.bold,
                   ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, color: Color(0xFF0052FF)),
+                  onPressed: () => _abrirModalAtualizarPreco(comb),
                 ),
               ],
             )
