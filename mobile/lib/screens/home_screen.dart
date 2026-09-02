@@ -6,7 +6,7 @@ import '../services/posto_service.dart';
 import '../services/route_service.dart';
 import 'detalhes_posto_screen.dart';
 import 'comparar_screen.dart';
-import 'perfil_screen.dart'; // Importação da nova tela de perfil estilo 99
+import 'perfil_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,10 +25,33 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   bool _desenhandoRota = false;
 
+  // Marcadores customizados
+  BitmapDescriptor _iconePosto = BitmapDescriptor.defaultMarker;
+  BitmapDescriptor _iconePostoSelecionado = BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue);
+
   @override
   void initState() {
     super.initState();
+    _carregarIconePersonalizado();
     _carregarDados();
+  }
+
+  // Carrega a imagem da bomba de combustível para substituir o pin vermelho
+  Future<void> _carregarIconePersonalizado() async {
+    try {
+      final BitmapDescriptor customIcon = await BitmapDescriptor.asset(
+        const ImageConfiguration(size: Size(38, 38)),
+        'assets/icons/posto_icon.png',
+      );
+
+      if (mounted) {
+        setState(() {
+          _iconePosto = customIcon;
+        });
+      }
+    } catch (e) {
+      print('Erro ao carregar ícone personalizado do posto: $e');
+    }
   }
 
   Future<void> _carregarDados() async {
@@ -147,9 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Marker(
           markerId: MarkerId('posto_${p.id}'),
           position: LatLng(p.latitude, p.longitude),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            _postoSelecionado?.id == p.id ? BitmapDescriptor.hueBlue : BitmapDescriptor.hueRed,
-          ),
+          icon: _postoSelecionado?.id == p.id ? _iconePostoSelecionado : _iconePosto,
           onTap: () {
             setState(() {
               _postoSelecionado = p;
@@ -188,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
     List<Widget> telas = [
       _buildTelaInicio(),
       CompararScreen(postos: _postos),
-      const PerfilScreen(), // Nova tela de perfil
+      const PerfilScreen(),
     ];
 
     return Scaffold(
