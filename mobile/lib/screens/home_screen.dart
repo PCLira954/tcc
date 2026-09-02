@@ -4,10 +4,9 @@ import 'package:geolocator/geolocator.dart';
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
 import '../services/route_service.dart';
-import '../services/auth_service.dart';
 import 'detalhes_posto_screen.dart';
 import 'comparar_screen.dart';
-import 'login_screen.dart';
+import 'perfil_screen.dart'; // Importação da nova tela de perfil estilo 99
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -189,7 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
     List<Widget> telas = [
       _buildTelaInicio(),
       CompararScreen(postos: _postos),
-      _buildTelaPerfil(),
+      const PerfilScreen(), // Nova tela de perfil
     ];
 
     return Scaffold(
@@ -222,10 +221,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 polylines: _polylines,
                 myLocationEnabled: true,
                 myLocationButtonEnabled: true,
-                // AFUTA OS BOTÕES NATIVOS (BÚSSOLA E MINHA LOCALIZAÇÃO) PARA FORA DAS BARRAS FLOUTANTES
                 padding: EdgeInsets.only(
-                  top: 75.0, // Afasta do topo (abaixo da barra de pesquisa)
-                  bottom: _postoSelecionado != null ? 150.0 : 20.0, // Afasta do rodapé (acima do card)
+                  top: 75.0,
+                  bottom: _postoSelecionado != null ? 150.0 : 20.0,
                 ),
               ),
 
@@ -378,35 +376,5 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
             ],
           );
-  }
-
-  Widget _buildTelaPerfil() {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const CircleAvatar(radius: 40, backgroundColor: Color(0xFF0052FF), child: Icon(Icons.person, size: 50, color: Colors.white)),
-          const SizedBox(height: 16),
-          const Text('Usuário Gasolina Fácil', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 30),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-              icon: const Icon(Icons.logout),
-              label: const Text('Sair da Conta'),
-              onPressed: () async {
-                await AuthService.logout();
-                if (mounted) {
-                  Navigator.pushReplacement(context, MaterialPageRoute(builder: (c) => const LoginScreen()));
-                }
-              },
-            ),
-          )
-        ],
-      ),
-    );
   }
 }
