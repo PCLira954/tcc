@@ -1,14 +1,18 @@
 class Combustivel {
   final int id;
   final String nome;
-  double preco; // Removido o final para permitir alteração
+  double preco; // Sem 'final' para permitir alteração dinâmica na tela
   final double variacao;
+  bool verificado; // Indica se o preço possui selo de verificação/comprovante
+  final String? comprovanteUrl;
 
   Combustivel({
     required this.id,
     required this.nome,
     required this.preco,
     this.variacao = 0.0,
+    this.verificado = false,
+    this.comprovanteUrl,
   });
 
   factory Combustivel.fromJson(Map<String, dynamic> json) {
@@ -17,6 +21,8 @@ class Combustivel {
       nome: json['nome'] ?? json['combustivel'] ?? 'Combustível',
       preco: json['preco'] != null ? double.parse(json['preco'].toString()) : 0.0,
       variacao: json['variacao'] != null ? double.parse(json['variacao'].toString()) : 0.0,
+      verificado: json['verificado'] == true,
+      comprovanteUrl: json['comprovante_url'],
     );
   }
 }

@@ -3,7 +3,6 @@ import 'package:http/http.dart' as http;
 import '../models/posto_model.dart';
 
 class PostoService {
-  // ATENÇÃO: Substitua pelo IP da sua máquina no ipconfig (ex: 192.168.1.15)
   static const String baseUrl = 'http://192.168.0.115:3000/api';
 
   static Future<List<Posto>> buscarPostos() async {
@@ -14,39 +13,39 @@ class PostoService {
 
       if (response.statusCode == 200) {
         List<dynamic> body = jsonDecode(response.body);
-        print('Postos recebidos do backend: ${body.length}');
         return body.map((dynamic item) => Posto.fromJson(item)).toList();
       } else {
-        print('Erro no servidor HTTP: ${response.statusCode}');
         return [];
       }
     } catch (e) {
-      print('Erro ao converter JSON ou conectar na API: $e');
+      print('Erro ao buscar postos: $e');
       return [];
     }
   }
 
   static Future<bool> atualizarPreco({
-    required int postoId,
+    required String postoId, // Alterado para String (suporta UUID)
     required int combustivelId,
     required double preco,
+    String? caminhoImagem,
   }) async {
-    // Validação de segurança no app
-    if (preco <= 0 || preco > 10.00) {
-      print('Preço fora do limite permitido (R\$ 0.01 a R\$ 10.00)');
-      return false;
-    }
+    if (preco <= 0) return false;
 
     try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/postos/preco'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'posto_id': postoId,
-          'combustivel_id': combustivelId,
-          'preco': preco,
-        }),
-      );
+      var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/postos/preco'));
+
+      request.fields['posto_id'] = postoId;
+      request.fields['combustivel_id'] = combustivelId.toString();
+      request.fields['preco'] = preco.toString();
+
+      if (caminhoImagem != null && caminhoImagem.isNotEmpty) {
+        request.files.add(
+          await http.MultipartFile.fromPath('comprovante', caminhoImagem),
+        );
+      }
+
+      var streamedResponse = await request.send().timeout(const Duration(seconds: 10));
+      var response = await http.Response.fromStream(streamedResponse);
 
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {

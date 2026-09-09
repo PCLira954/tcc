@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
 
@@ -18,106 +20,217 @@ class DetalhesPostoScreen extends StatefulWidget {
 }
 
 class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
+  final ImagePicker _picker = ImagePicker();
+
   void _abrirModalAtualizarPreco(Combustivel comb) {
     final controller = TextEditingController(text: comb.preco.toStringAsFixed(2));
     final formKey = GlobalKey<FormState>();
+    XFile? imagemComprovante;
+    bool carregando = false;
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text('Atualizar ${comb.nome}', style: const TextStyle(fontWeight: FontWeight.bold)),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Informe o novo preço do combustível neste posto:',
-                  style: TextStyle(fontSize: 13, color: Colors.grey),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: controller,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*[\.\,]?\d{0,2}')),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: 'Preço por Litro (R\$)',
-                    prefixText: 'R\$ ',
-                    border: OutlineInputBorder(),
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future<void> selecionarFoto(ImageSource source) async {
+              try {
+                final XFile? photo = await _picker.pickImage(
+                  source: source,
+                  imageQuality: 40,
+                  maxWidth: 600,
+                );
+                if (photo != null) {
+                  setModalState(() {
+                    imagemComprovante = photo;
+                  });
+                }
+              } catch (e) {
+                print('Erro ao selecionar foto: $e');
+              }
+            }
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Text('Atualizar ${comb.nome}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              content: SizedBox(
+                width: MediaQuery.of(context).size.width * 0.8, // Evita estouro de largura intrínseca
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Informe o novo preço do combustível neste posto:',
+                          style: TextStyle(fontSize: 13, color: Colors.grey),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: controller,
+                          enabled: !carregando,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(RegExp(r'^\d*[\.\,]?\d{0,2}')),
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: 'Preço por Litro (R\$)',
+                            prefixText: 'R\$ ',
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) return 'Informe um valor';
+                            double? parsed = double.tryParse(value.replaceAll(',', '.'));
+                            if (parsed == null) return 'Valor inválido';
+                            if (parsed <= 0) return 'O valor deve ser maior que zero';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
+
+                        // CONTAINER COMPROVANTE
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: imagemComprovante != null ? Colors.blue.shade50 : Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.grey.shade300,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    imagemComprovante != null ? Icons.verified : Icons.receipt_long,
+                                    color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.grey,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          imagemComprovante != null ? 'Comprovante Anexado!' : 'Anexar Comprovante (Opcional)',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.black87,
+                                          ),
+                                        ),
+                                        Text(
+                                          imagemComprovante != null ? 'Preço receberá selo verificado ✔️' : 'Envie a foto da via fiscal',
+                                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (imagemComprovante != null) ...[
+                                const SizedBox(height: 10),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.file(
+                                    File(imagemComprovante!.path),
+                                    height: 100,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.camera_alt, size: 18),
+                                    label: const Text('Câmera', style: TextStyle(fontSize: 12)),
+                                    onPressed: carregando ? null : () => selecionarFoto(ImageSource.camera),
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.photo_library, size: 18),
+                                    label: const Text('Galeria', style: TextStyle(fontSize: 12)),
+                                    onPressed: carregando ? null : () => selecionarFoto(ImageSource.gallery),
+                                  ),
+                                ],
+                              )
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Informe um valor';
-                    }
-                    double? parsed = double.tryParse(value.replaceAll(',', '.'));
-                    if (parsed == null) {
-                      return 'Valor inválido';
-                    }
-                    if (parsed <= 0) {
-                      return 'O valor deve ser maior que zero';
-                    }
-                    if (parsed > 10.00) {
-                      return 'O preço máximo permitido é R\$ 10,00';
-                    }
-                    return null;
-                  },
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  '⚠️ Limite máximo permitido: R\$ 10,00/L',
-                  style: TextStyle(fontSize: 11, color: Colors.orange, fontWeight: FontWeight.w500),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: carregando ? null : () => Navigator.pop(context),
+                  child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
+                  onPressed: carregando
+                      ? null
+                      : () async {
+                          if (formKey.currentState!.validate()) {
+                            setModalState(() {
+                              carregando = true;
+                            });
+
+                            double novoPreco = double.parse(controller.text.replaceAll(',', '.'));
+
+                            // Passa diretamente como String (UUID) sem o int.parse
+                            bool sucesso = await PostoService.atualizarPreco(
+                              postoId: widget.posto.id,
+                              combustivelId: comb.id,
+                              preco: novoPreco,
+                              caminhoImagem: imagemComprovante?.path,
+                            );
+
+                            if (context.mounted) {
+                              Navigator.pop(context);
+
+                              if (sucesso) {
+                                setState(() {
+                                  comb.preco = novoPreco;
+                                  comb.verificado = imagemComprovante != null;
+                                });
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      imagemComprovante != null
+                                          ? 'Preço salvo com Selo Verificado! 🏅'
+                                          : 'Preço atualizado com sucesso!',
+                                    ),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Erro ao salvar preço no servidor.'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+                          }
+                        },
+                  child: carregando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Text('Salvar', style: TextStyle(color: Colors.white)),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
-              onPressed: () async {
-                if (formKey.currentState!.validate()) {
-                  double novoPreco = double.parse(controller.text.replaceAll(',', '.'));
-                  Navigator.pop(context);
-
-                  bool sucesso = await PostoService.atualizarPreco(
-                    postoId: int.parse(widget.posto.id),
-                    combustivelId: comb.id,
-                    preco: novoPreco,
-                  );
-
-                  if (mounted) {
-                    if (sucesso) {
-                      setState(() {
-                        comb.preco = novoPreco;
-                      });
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Preço atualizado com sucesso!'),
-                          backgroundColor: Colors.green,
-                        ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Erro ao atualizar preço no servidor.'),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
-                  }
-                }
-              },
-              child: const Text('Salvar', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+            );
+          },
         );
       },
     );
@@ -138,12 +251,6 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
           icon: const Icon(Icons.arrow_back, color: Colors.black87),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.star_border, color: Colors.black54),
-            onPressed: () {},
-          )
-        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -269,10 +376,40 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(comb.nome, style: const TextStyle(color: Colors.grey, fontSize: 13)),
-                  Text(
-                    'R\$ ${comb.preco.toStringAsFixed(2)}',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  Row(
+                    children: [
+                      Text(comb.nome, style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                      if (comb.verificado) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.verified, size: 16, color: Color(0xFF0052FF)),
+                      ]
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Text(
+                        'R\$ ${comb.preco.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                      ),
+                      if (comb.verificado) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Comprovado',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Color(0xFF0052FF),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ]
+                    ],
                   ),
                 ],
               ),
