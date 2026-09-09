@@ -55,7 +55,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Text('Atualizar ${comb.nome}', style: const TextStyle(fontWeight: FontWeight.bold)),
               content: SizedBox(
-                width: MediaQuery.of(context).size.width * 0.8, // Evita estouro de largura intrínseca
+                width: MediaQuery.of(context).size.width * 0.8,
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -183,7 +183,6 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
 
                             double novoPreco = double.parse(controller.text.replaceAll(',', '.'));
 
-                            // Passa diretamente como String (UUID) sem o int.parse
                             bool sucesso = await PostoService.atualizarPreco(
                               postoId: widget.posto.id,
                               combustivelId: comb.id,
@@ -385,31 +384,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                       ]
                     ],
                   ),
-                  Row(
-                    children: [
-                      Text(
-                        'R\$ ${comb.preco.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                      ),
-                      if (comb.verificado) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Comprovado',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Color(0xFF0052FF),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ]
-                    ],
+                  Text(
+                    'R\$ ${comb.preco.toStringAsFixed(2)}',
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
