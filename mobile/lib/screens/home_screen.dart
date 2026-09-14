@@ -20,23 +20,40 @@ class _HomeScreenState extends State<HomeScreen> {
   GoogleMapController? _mapController;
   LatLng _userLocation = const LatLng(-5.0889, -42.8019); // Teresina
   List<Posto> _postos = [];
+  List<Posto> _sugestoesBusca = [];
   Posto? _postoSelecionado;
   Set<Polyline> _polylines = {};
   bool _isLoading = true;
   bool _desenhandoRota = false;
+  bool _mostrarSugestoes = false;
 
-  // Marcadores customizados
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+
   BitmapDescriptor _iconePosto = BitmapDescriptor.defaultMarker;
-  BitmapDescriptor _iconePostoSelecionado = BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue);
+  BitmapDescriptor _iconePostoSelecionado =
+      BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue);
 
   @override
   void initState() {
     super.initState();
     _carregarIconePersonalizado();
     _carregarDados();
+
+    _searchFocusNode.addListener(() {
+      if (!_searchFocusNode.hasFocus) {
+        setState(() => _mostrarSugestoes = false);
+      }
+    });
   }
 
-  // Carrega a imagem da bomba de combustível para substituir o pin vermelho
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
   Future<void> _carregarIconePersonalizado() async {
     try {
       final BitmapDescriptor customIcon = await BitmapDescriptor.asset(
@@ -50,7 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
         });
       }
     } catch (e) {
-      print('Erro ao carregar ícone personalizado do posto: $e');
+      print('Erro ao carregar ícone do posto: $e');
     }
   }
 
@@ -74,6 +91,39 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  void _filtrarSugestoes(String query) {
+    String q = query.trim().toLowerCase();
+    setState(() {
+      if (q.isEmpty) {
+        _sugestoesBusca = [];
+        _mostrarSugestoes = false;
+      } else {
+        _sugestoesBusca = _postos.where((p) {
+          return p.nome.toLowerCase().contains(q) ||
+              p.endereco.toLowerCase().contains(q) ||
+              p.bairro.toLowerCase().contains(q);
+        }).toList();
+        _mostrarSugestoes = true;
+      }
+    });
+  }
+
+  void _selecionarPostoDaLista(Posto posto) {
+    FocusScope.of(context).unfocus(); // Esconde o teclado
+    setState(() {
+      _postoSelecionado = posto;
+      _searchController.text = posto.nome;
+      _mostrarSugestoes = false;
+    });
+
+    _mapController?.animateCamera(
+      CameraUpdate.newLatLngZoom(
+        LatLng(posto.latitude, posto.longitude),
+        16.0,
+      ),
+    );
   }
 
   Future<void> _obterGPS() async {
@@ -148,6 +198,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _limparRota() {
     setState(() {
       _polylines.clear();
+      _searchController.clear();
+      _mostrarSugestoes = false;
     });
     _mapController?.animateCamera(CameraUpdate.newLatLngZoom(_userLocation, 14.0));
   }
@@ -248,57 +300,129 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
 
-              // Barra Superior
+              // Campo de Busca + Lista Dropdown
               Positioned(
                 top: 12,
                 left: 16,
                 right: 16,
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: const [
-                            BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
-                          ],
-                        ),
-                        child: TextField(
-                          decoration: InputDecoration(
-                            hintText: 'Buscar postos ou endereço...',
-                            prefixIcon: const Icon(Icons.search, color: Colors.grey),
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
+                              ],
+                            ),
+                            child: TextField(
+                              controller: _searchController,
+                              focusNode: _searchFocusNode,
+                              onChanged: _filtrarSugestoes,
+                              decoration: InputDecoration(
+                                hintText: 'Buscar postos ou endereço...',
+                                prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                                suffixIcon: _searchController.text.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear, color: Colors.grey),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          _filtrarSugestoes('');
+                                        },
+                                      )
+                                    : null,
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        if (_polylines.isNotEmpty)
+                          Container(
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: IconButton(
+                              icon: const Icon(Icons.close, color: Colors.white),
+                              onPressed: _limparRota,
+                            ),
+                          )
+                        else
+                          Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
+                              ],
+                            ),
+                            child: IconButton(
+                              icon: const Icon(Icons.refresh, color: Color(0xFF0052FF)),
+                              onPressed: _carregarDados,
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    if (_polylines.isNotEmpty)
+
+                    // LISTA SUSPENSA DE SUGESTÕES (Autocomplete estilo Google Maps)
+                    if (_mostrarSugestoes)
                       Container(
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: IconButton(
-                          icon: const Icon(Icons.close, color: Colors.white),
-                          onPressed: _limparRota,
-                        ),
-                      )
-                    else
-                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        constraints: const BoxConstraints(maxHeight: 250),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: const [
-                            BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))
+                            BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4))
                           ],
                         ),
-                        child: IconButton(
-                          icon: const Icon(Icons.refresh, color: Color(0xFF0052FF)),
-                          onPressed: _carregarDados,
-                        ),
+                        child: _sugestoesBusca.isEmpty
+                            ? const Padding(
+                                padding: EdgeInsets.all(16.0),
+                                child: Text(
+                                  'Nenhum posto encontrado',
+                                  style: TextStyle(color: Colors.grey),
+                                ),
+                              )
+                            : ListView.separated(
+                                shrinkWrap: true,
+                                padding: EdgeInsets.zero,
+                                itemCount: _sugestoesBusca.length,
+                                separatorBuilder: (context, index) => const Divider(height: 1),
+                                itemBuilder: (context, index) {
+                                  final posto = _sugestoesBusca[index];
+                                  double dist = _calcularDistanciaReal(posto.latitude, posto.longitude);
+
+                                  return ListTile(
+                                    leading: const Icon(Icons.local_gas_station, color: Color(0xFF0052FF)),
+                                    title: Text(
+                                      posto.nome,
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    ),
+                                    subtitle: Text(
+                                      '${posto.endereco} - ${posto.bairro}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    trailing: Text(
+                                      '${dist.toStringAsFixed(1)} km',
+                                      style: const TextStyle(
+                                        color: Colors.green,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    onTap: () => _selecionarPostoDaLista(posto),
+                                  );
+                                },
+                              ),
                       ),
                   ],
                 ),
@@ -322,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
 
               // Card Dinâmico do Posto Selecionado
-              if (_postoSelecionado != null)
+              if (_postoSelecionado != null && !_mostrarSugestoes)
                 Positioned(
                   bottom: 12,
                   left: 16,
