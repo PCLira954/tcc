@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
 
@@ -22,11 +23,55 @@ class DetalhesPostoScreen extends StatefulWidget {
 class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
   final ImagePicker _picker = ImagePicker();
 
+  // Método de validação real usando Visão Computacional (OCR via Google ML Kit)
+  Future<bool> _validarComprovanteComOCR(String caminhoImagem) async {
+    final inputImage = InputImage.fromFilePath(caminhoImagem);
+    final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+
+    try {
+      final RecognizedText recognizedText = await textRecognizer.processImage(inputImage);
+      String textoLido = recognizedText.text.toUpperCase();
+      await textRecognizer.close();
+
+      // Lista de palavras-chave fiscais
+      List<String> termosChave = [
+        'CUPOM',
+        'FISCAL',
+        'NFC-E',
+        'DANFE',
+        'POSTO',
+        'GASOLINA',
+        'ETANOL',
+        'DIESEL',
+        'CNPJ',
+        'VIA',
+        'CONSUMIDOR',
+        'LITRO'
+      ];
+
+      int correspondencias = 0;
+      for (var termo in termosChave) {
+        if (textoLido.contains(termo)) {
+          correspondencias++;
+        }
+      }
+
+      // Requer pelo menos 2 termos para considerar o comprovante autêntico
+      return correspondencias >= 2;
+    } catch (e) {
+      print('Erro ao processar OCR no ML Kit: $e');
+      await textRecognizer.close();
+      return false;
+    }
+  }
+
   void _abrirModalAtualizarPreco(Combustivel comb) {
     final controller = TextEditingController(text: comb.preco.toStringAsFixed(2));
     final formKey = GlobalKey<FormState>();
     XFile? imagemComprovante;
     bool carregando = false;
+    bool validandoOcr = false;
+    bool comprovanteValido = false;
 
     showDialog(
       context: context,
@@ -38,16 +83,41 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               try {
                 final XFile? photo = await _picker.pickImage(
                   source: source,
-                  imageQuality: 40,
-                  maxWidth: 600,
+                  imageQuality: 50,
+                  maxWidth: 800,
                 );
+
                 if (photo != null) {
                   setModalState(() {
-                    imagemComprovante = photo;
+                    validandoOcr = true;
                   });
+
+                  // Processa e valida o comprovante com OCR
+                  bool ehValido = await _validarComprovanteComOCR(photo.path);
+
+                  setModalState(() {
+                    validandoOcr = false;
+                    if (ehValido) {
+                      imagemComprovante = photo;
+                      comprovanteValido = true;
+                    } else {
+                      imagemComprovante = null;
+                      comprovanteValido = false;
+                    }
+                  });
+
+                  if (!ehValido && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('A imagem não parece ser um comprovante fiscal válido.'),
+                        backgroundColor: Colors.orange,
+                      ),
+                    );
+                  }
                 }
               } catch (e) {
                 print('Erro ao selecionar foto: $e');
+                setModalState(() => validandoOcr = false);
               }
             }
 
@@ -90,14 +160,14 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // CONTAINER COMPROVANTE
+                        // CONTAINER COMPROVANTE COM VALIDAÇÃO EM TEMPO REAL
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: imagemComprovante != null ? Colors.blue.shade50 : Colors.grey.shade100,
+                            color: comprovanteValido ? Colors.blue.shade50 : Colors.grey.shade100,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.grey.shade300,
+                              color: comprovanteValido ? const Color(0xFF0052FF) : Colors.grey.shade300,
                             ),
                           ),
                           child: Column(
@@ -105,8 +175,8 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               Row(
                                 children: [
                                   Icon(
-                                    imagemComprovante != null ? Icons.verified : Icons.receipt_long,
-                                    color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.grey,
+                                    comprovanteValido ? Icons.verified : Icons.receipt_long,
+                                    color: comprovanteValido ? const Color(0xFF0052FF) : Colors.grey,
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
@@ -114,15 +184,21 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          imagemComprovante != null ? 'Comprovante Anexado!' : 'Anexar Comprovante (Opcional)',
+                                          validandoOcr
+                                              ? 'Analisando documento (OCR)...'
+                                              : (comprovanteValido
+                                                  ? 'Comprovante Verificado!'
+                                                  : 'Anexar Comprovante (Opcional)'),
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
-                                            color: imagemComprovante != null ? const Color(0xFF0052FF) : Colors.black87,
+                                            color: comprovanteValido ? const Color(0xFF0052FF) : Colors.black87,
                                           ),
                                         ),
                                         Text(
-                                          imagemComprovante != null ? 'Preço receberá selo verificado ✔️' : 'Envie a foto da via fiscal',
+                                          comprovanteValido
+                                              ? 'Via fiscal validada via inteligência artificial ✔️'
+                                              : 'Envie a foto da via fiscal do posto',
                                           style: const TextStyle(fontSize: 11, color: Colors.grey),
                                         ),
                                       ],
@@ -130,7 +206,11 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                                   ),
                                 ],
                               ),
-                              if (imagemComprovante != null) ...[
+                              if (validandoOcr) ...[
+                                const SizedBox(height: 10),
+                                const LinearProgressIndicator(color: Color(0xFF0052FF)),
+                              ],
+                              if (imagemComprovante != null && !validandoOcr) ...[
                                 const SizedBox(height: 10),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(8),
@@ -149,12 +229,16 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                                   TextButton.icon(
                                     icon: const Icon(Icons.camera_alt, size: 18),
                                     label: const Text('Câmera', style: TextStyle(fontSize: 12)),
-                                    onPressed: carregando ? null : () => selecionarFoto(ImageSource.camera),
+                                    onPressed: (carregando || validandoOcr)
+                                        ? null
+                                        : () => selecionarFoto(ImageSource.camera),
                                   ),
                                   TextButton.icon(
                                     icon: const Icon(Icons.photo_library, size: 18),
                                     label: const Text('Galeria', style: TextStyle(fontSize: 12)),
-                                    onPressed: carregando ? null : () => selecionarFoto(ImageSource.gallery),
+                                    onPressed: (carregando || validandoOcr)
+                                        ? null
+                                        : () => selecionarFoto(ImageSource.gallery),
                                   ),
                                 ],
                               )
@@ -173,7 +257,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
-                  onPressed: carregando
+                  onPressed: (carregando || validandoOcr)
                       ? null
                       : () async {
                           if (formKey.currentState!.validate()) {
@@ -196,12 +280,12 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               if (sucesso) {
                                 setState(() {
                                   comb.preco = novoPreco;
-                                  comb.verificado = imagemComprovante != null;
+                                  comb.verificado = comprovanteValido;
                                 });
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      imagemComprovante != null
+                                      comprovanteValido
                                           ? 'Preço salvo com Selo Verificado! 🏅'
                                           : 'Preço atualizado com sucesso!',
                                     ),
