@@ -62,7 +62,12 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.local_gas_station, size: 80, color: Colors.blueAccent),
+                // Substituição do Icon pela nova Logo
+                Image.asset(
+                  'assets/icons/logo_pv.png',
+                  height: 110,
+                  fit: BoxFit.contain,
+                ),
                 const SizedBox(height: 10),
                 const Text(
                   'Gasolina Fácil',
@@ -91,7 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   width: double.infinity,
                   height: 50,
                   child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blueAccent, foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF), foregroundColor: Colors.white),
                     onPressed: _carregando ? null : _submeter,
                     child: _carregando
                         ? const CircularProgressIndicator(color: Colors.white)
