@@ -31,8 +31,6 @@ class _HomeScreenState extends State<HomeScreen> {
   final FocusNode _searchFocusNode = FocusNode();
 
   BitmapDescriptor _iconePosto = BitmapDescriptor.defaultMarker;
-  BitmapDescriptor _iconePostoSelecionado =
-      BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue);
 
   @override
   void initState() {
@@ -214,6 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return distanciaEmMetros / 1000.0;
   }
 
+  // Gera apenas os marcadores normais dos postos (sem trocar pelo marcador azul)
   Set<Marker> _criarMarcadores() {
     Set<Marker> marcadores = {};
 
@@ -222,7 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Marker(
           markerId: MarkerId('posto_${p.id}'),
           position: LatLng(p.latitude, p.longitude),
-          icon: _postoSelecionado?.id == p.id ? _iconePostoSelecionado : _iconePosto,
+          icon: _iconePosto,
           onTap: () {
             setState(() {
               _postoSelecionado = p;
@@ -254,6 +253,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return marcadores;
+  }
+
+  // Cria um indicador subtil e translúcido no fundo do posto selecionado
+  Set<Circle> _criarCirculoSelecaoSutil() {
+    if (_postoSelecionado == null) return {};
+
+    return {
+      Circle(
+        circleId: const CircleId('foco_posto_selecionado'),
+        center: LatLng(_postoSelecionado!.latitude, _postoSelecionado!.longitude),
+        radius: 45, // Raio de 45 metros
+        fillColor: const Color(0xFF0052FF).withOpacity(0.18), // Azul translúcido
+        strokeColor: const Color(0xFF0052FF).withOpacity(0.4), // Borda fina
+        strokeWidth: 1,
+      ),
+    };
   }
 
   @override
@@ -291,6 +306,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
                 onMapCreated: (c) => _mapController = c,
                 markers: _criarMarcadores(),
+                circles: _criarCirculoSelecaoSutil(), // Desenha o realce subtil
                 polylines: _polylines,
                 myLocationEnabled: true,
                 myLocationButtonEnabled: true,
@@ -370,7 +386,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
 
-                    // LISTA SUSPENSA DE SUGESTÕES (Autocomplete estilo Google Maps)
+                    // LISTA SUSPENSA DE SUGESTÕES
                     if (_mostrarSugestoes)
                       Container(
                         margin: const EdgeInsets.only(top: 6),
