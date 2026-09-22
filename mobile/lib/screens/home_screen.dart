@@ -70,14 +70,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _carregarDados() async {
-    _obterGPS();
+    // 1. Obtém o GPS antes para ter a localização atualizada
+    await _obterGPS();
 
     try {
       final lista = await PostoService.buscarPostos();
       if (mounted) {
         setState(() {
           _postos = lista;
+
           if (_postos.isNotEmpty) {
+            // 2. Ordena os postos pela distância real do GPS
+            _postos.sort((a, b) {
+              double distA = _calcularDistanciaReal(a.latitude, a.longitude);
+              double distB = _calcularDistanciaReal(b.latitude, b.longitude);
+              return distA.compareTo(distB);
+            });
+
+            // 3. Define o posto mais próximo real como selecionado
             _postoSelecionado = _postos.first;
           }
           _isLoading = false;
@@ -212,7 +222,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return distanciaEmMetros / 1000.0;
   }
 
-  // Gera apenas os marcadores normais dos postos (sem trocar pelo marcador azul)
   Set<Marker> _criarMarcadores() {
     Set<Marker> marcadores = {};
 
@@ -255,7 +264,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return marcadores;
   }
 
-  // Cria um indicador subtil e translúcido no fundo do posto selecionado
   Set<Circle> _criarCirculoSelecaoSutil() {
     if (_postoSelecionado == null) return {};
 
@@ -263,9 +271,9 @@ class _HomeScreenState extends State<HomeScreen> {
       Circle(
         circleId: const CircleId('foco_posto_selecionado'),
         center: LatLng(_postoSelecionado!.latitude, _postoSelecionado!.longitude),
-        radius: 45, // Raio de 45 metros
-        fillColor: const Color(0xFF0052FF).withOpacity(0.18), // Azul translúcido
-        strokeColor: const Color(0xFF0052FF).withOpacity(0.4), // Borda fina
+        radius: 45,
+        fillColor: const Color(0xFF0052FF).withOpacity(0.18),
+        strokeColor: const Color(0xFF0052FF).withOpacity(0.4),
         strokeWidth: 1,
       ),
     };
@@ -306,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
                 onMapCreated: (c) => _mapController = c,
                 markers: _criarMarcadores(),
-                circles: _criarCirculoSelecaoSutil(), // Desenha o realce subtil
+                circles: _criarCirculoSelecaoSutil(),
                 polylines: _polylines,
                 myLocationEnabled: true,
                 myLocationButtonEnabled: true,
@@ -316,7 +324,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
 
-              // Campo de Busca + Lista Dropdown
               Positioned(
                 top: 12,
                 left: 16,
@@ -386,7 +393,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
 
-                    // LISTA SUSPENSA DE SUGESTÕES
                     if (_mostrarSugestoes)
                       Container(
                         margin: const EdgeInsets.only(top: 6),
@@ -461,7 +467,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-              // Card Dinâmico do Posto Selecionado
               if (_postoSelecionado != null && !_mostrarSugestoes)
                 Positioned(
                   bottom: 12,
