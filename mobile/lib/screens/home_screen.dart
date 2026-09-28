@@ -32,6 +32,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   BitmapDescriptor _iconePosto = BitmapDescriptor.defaultMarker;
 
+  // Estilo JSON para remover todos os Pontos de Interesse (POIs) nativos do Google Maps
+  static const String _mapStyleSemPOIs = '''
+  [
+    {
+      "featureType": "poi",
+      "elementType": "labels",
+      "stylers": [
+        { "visibility": "off" }
+      ]
+    }
+  ]
+  ''';
+
   @override
   void initState() {
     super.initState();
@@ -312,7 +325,11 @@ class _HomeScreenState extends State<HomeScreen> {
               GoogleMap(
                 key: ValueKey('mapa_postos_${_postos.length}'),
                 initialCameraPosition: CameraPosition(target: _userLocation, zoom: 14),
-                onMapCreated: (c) => _mapController = c,
+                onMapCreated: (c) {
+                  _mapController = c;
+                  // Aplica o estilo para esconder os pontos de interesse de terceiros
+                  _mapController?.setMapStyle(_mapStyleSemPOIs);
+                },
                 markers: _criarMarcadores(),
                 circles: _criarCirculoSelecaoSutil(),
                 polylines: _polylines,
