@@ -25,5 +25,5 @@ const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Servidor Node.js do Gasolina Fácil iniciado com sucesso!`);
-  console.log(`Visível na rede local em: http://192.168.0.115:${PORT}`);
+  console.log(`Visível na rede local em: http://192.168.0.111:${PORT}`);
 });

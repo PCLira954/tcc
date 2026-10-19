@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import '../models/posto_model.dart';
 
 class PostoService {
-  static const String baseUrl = 'http://192.168.0.115:3000/api';
+  static const String baseUrl = 'http://192.168.0.111:3000/api';
 
   static Future<List<Posto>> buscarPostos() async {
     try {
