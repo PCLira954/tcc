@@ -11,24 +11,33 @@ class CompararScreen extends StatefulWidget {
 }
 
 class _CompararScreenState extends State<CompararScreen> {
-  String _combustivelSelecionado = 'Gasolina';
+  // Define o valor inicial exato
+  String _combustivelSelecionado = 'Gasolina Comum';
+
+  // Lista com todos os tipos cadastrados no banco de dados
+  final List<String> _tiposCombustivel = [
+    'Gasolina Comum',
+    'Gasolina Aditivada',
+    'Etanol',
+    'Diesel S10'
+  ];
 
   @override
   Widget build(BuildContext context) {
     String filtro = _combustivelSelecionado.toLowerCase();
 
-    // 1. Filtra postos que contêm o tipo de combustível (ex: "gasolina", "etanol", "diesel")
+    // 1. Filtra postos que contêm EXATAMENTE o tipo de combustível (== em vez de .contains)
     List<Posto> postosComCombustivel = widget.postos.where((p) {
-      return p.combustiveis.any((c) => c.nome.toLowerCase().contains(filtro));
+      return p.combustiveis.any((c) => c.nome.toLowerCase() == filtro);
     }).toList();
 
-    // 2. Ordena do menor para o maior preço
+    // 2. Ordena do menor para o maior preço usando a comparação exata
     postosComCombustivel.sort((a, b) {
       double precoA = a.combustiveis
-          .firstWhere((c) => c.nome.toLowerCase().contains(filtro))
+          .firstWhere((c) => c.nome.toLowerCase() == filtro)
           .preco;
       double precoB = b.combustiveis
-          .firstWhere((c) => c.nome.toLowerCase().contains(filtro))
+          .firstWhere((c) => c.nome.toLowerCase() == filtro)
           .preco;
       return precoA.compareTo(precoB);
     });
@@ -39,11 +48,11 @@ class _CompararScreenState extends State<CompararScreen> {
 
     if (postosComCombustivel.isNotEmpty) {
       menorPreco = postosComCombustivel.first.combustiveis
-          .firstWhere((c) => c.nome.toLowerCase().contains(filtro))
+          .firstWhere((c) => c.nome.toLowerCase() == filtro)
           .preco;
 
       maiorPreco = postosComCombustivel.last.combustiveis
-          .firstWhere((c) => c.nome.toLowerCase().contains(filtro))
+          .firstWhere((c) => c.nome.toLowerCase() == filtro)
           .preco;
     }
 
@@ -55,27 +64,37 @@ class _CompararScreenState extends State<CompararScreen> {
         title: const Text('Comparar Preços', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.black87),
       ),
       body: Column(
         children: [
-          // Seleção de Combustível
+          // Seleção de Combustível com rolagem horizontal (Scroll)
           Container(
             color: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: ['Gasolina', 'Etanol', 'Diesel'].map((tipo) {
-                bool sel = _combustivelSelecionado == tipo;
-                return ChoiceChip(
-                  label: Text(tipo),
-                  selected: sel,
-                  selectedColor: const Color(0xFF0052FF),
-                  labelStyle: TextStyle(color: sel ? Colors.white : Colors.black87, fontWeight: FontWeight.bold),
-                  onSelected: (val) {
-                    if (val) setState(() => _combustivelSelecionado = tipo);
-                  },
-                );
-              }).toList(),
+            width: double.infinity,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: _tiposCombustivel.map((tipo) {
+                  bool sel = _combustivelSelecionado == tipo;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8.0),
+                    child: ChoiceChip(
+                      label: Text(tipo),
+                      selected: sel,
+                      selectedColor: const Color(0xFF0052FF),
+                      labelStyle: TextStyle(
+                        color: sel ? Colors.white : Colors.black87, 
+                        fontWeight: FontWeight.bold
+                      ),
+                      onSelected: (val) {
+                        if (val) setState(() => _combustivelSelecionado = tipo);
+                      },
+                    ),
+                  );
+                }).toList(),
+              ),
             ),
           ),
           const Divider(height: 1),
@@ -119,8 +138,9 @@ class _CompararScreenState extends State<CompararScreen> {
                     itemCount: postosComCombustivel.length,
                     itemBuilder: (context, index) {
                       final posto = postosComCombustivel[index];
+                      // Busca exata pelo nome do combustível
                       final comb = posto.combustiveis.firstWhere(
-                        (c) => c.nome.toLowerCase().contains(filtro),
+                        (c) => c.nome.toLowerCase() == filtro,
                       );
 
                       final dif = comb.preco - menorPreco;
