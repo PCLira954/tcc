@@ -23,8 +23,8 @@ class DetalhesPostoScreen extends StatefulWidget {
 class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
   final ImagePicker _picker = ImagePicker();
 
-  // Método de validação real usando Visão Computacional (OCR via Google ML Kit)
-  Future<bool> _validarComprovanteComOCR(String caminhoImagem) async {
+  // NOVO: Agora a função recebe o 'precoDigitado' para conferir se o valor bate!
+  Future<bool> _validarComprovanteComOCR(String caminhoImagem, String precoDigitado) async {
     final inputImage = InputImage.fromFilePath(caminhoImagem);
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
@@ -33,20 +33,11 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
       String textoLido = recognizedText.text.toUpperCase();
       await textRecognizer.close();
 
-      // Lista de palavras-chave fiscais
+      // 1. Verifica se é uma nota fiscal (busca palavras-chave)
       List<String> termosChave = [
-        'CUPOM',
-        'FISCAL',
-        'NFC-E',
-        'DANFE',
-        'POSTO',
-        'GASOLINA',
-        'ETANOL',
-        'DIESEL',
-        'CNPJ',
-        'VIA',
-        'CONSUMIDOR',
-        'LITRO'
+        'CUPOM', 'FISCAL', 'NFC-E', 'DANFE', 'POSTO',
+        'GASOLINA', 'ETANOL', 'DIESEL', 'CNPJ', 'VIA',
+        'CONSUMIDOR', 'LITRO'
       ];
 
       int correspondencias = 0;
@@ -55,9 +46,19 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
           correspondencias++;
         }
       }
+      
+      bool pareceNotaFiscal = correspondencias >= 2;
 
-      // Requer pelo menos 2 termos para considerar o comprovante autêntico
-      return correspondencias >= 2;
+      // 2. Verifica se o preço digitado está na nota
+      // Prepara o valor para aceitar tanto formato 5.80 quanto 5,80
+      String precoComPonto = precoDigitado.replaceAll(',', '.');
+      String precoComVirgula = precoDigitado.replaceAll('.', ',');
+
+      bool precoConfere = textoLido.contains(precoComPonto) || textoLido.contains(precoComVirgula);
+
+      // SÓ VALIDA SE FOR NOTA FISCAL E O PREÇO BATER COM A IMAGEM!
+      return pareceNotaFiscal && precoConfere;
+
     } catch (e) {
       print('Erro ao processar OCR no ML Kit: $e');
       await textRecognizer.close();
@@ -80,6 +81,17 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             Future<void> selecionarFoto(ImageSource source) async {
+              // Verifica se o usuário digitou o preço antes de enviar a foto
+              if (controller.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Digite o preço primeiro antes de anexar a nota.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+                return;
+              }
+
               try {
                 final XFile? photo = await _picker.pickImage(
                   source: source,
@@ -92,8 +104,8 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                     validandoOcr = true;
                   });
 
-                  // Processa e valida o comprovante com OCR
-                  bool ehValido = await _validarComprovanteComOCR(photo.path);
+                  // Passa o caminho da foto e o preço digitado no campo de texto
+                  bool ehValido = await _validarComprovanteComOCR(photo.path, controller.text);
 
                   setModalState(() {
                     validandoOcr = false;
@@ -109,8 +121,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                   if (!ehValido && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('A imagem não parece ser um comprovante fiscal válido.'),
+                        content: Text('Comprovante inválido ou preço não encontrado na imagem.'),
                         backgroundColor: Colors.orange,
+                        duration: Duration(seconds: 4),
                       ),
                     );
                   }
@@ -150,6 +163,15 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                             prefixText: 'R\$ ',
                             border: OutlineInputBorder(),
                           ),
+                          onChanged: (val) {
+                            // Se o usuário mudar o preço DEPOIS de anexar a nota, invalida o comprovante atual
+                            if (comprovanteValido) {
+                              setModalState(() {
+                                imagemComprovante = null;
+                                comprovanteValido = false;
+                              });
+                            }
+                          },
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) return 'Informe um valor';
                             double? parsed = double.tryParse(value.replaceAll(',', '.'));
