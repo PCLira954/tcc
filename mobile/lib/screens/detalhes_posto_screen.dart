@@ -6,6 +6,16 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import '../models/posto_model.dart';
 import '../services/posto_service.dart';
 
+class _ResultadoValidacaoOcr {
+  final bool valido;
+  final String mensagem;
+
+  const _ResultadoValidacaoOcr({
+    required this.valido,
+    required this.mensagem,
+  });
+}
+
 class DetalhesPostoScreen extends StatefulWidget {
   final Posto posto;
   final double distanciaKm;
@@ -23,56 +33,195 @@ class DetalhesPostoScreen extends StatefulWidget {
 class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
   final ImagePicker _picker = ImagePicker();
 
-  // NOVO: Agora a função recebe o 'precoDigitado' para conferir se o valor bate!
-  Future<bool> _validarComprovanteComOCR(String caminhoImagem, String precoDigitado) async {
+  String _normalizarTexto(String texto) {
+    const comAcento = 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ';
+    const semAcento = 'AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn';
+
+    String resultado = texto;
+    for (int i = 0; i < comAcento.length; i++) {
+      resultado = resultado.replaceAll(comAcento[i], semAcento[i]);
+    }
+
+    return resultado
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9\s,\.]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  bool _palavraSemelhante(String a, String b) {
+    if (a == b) return true;
+    if ((a.length - b.length).abs() > 1) return false;
+    if (a.length < 5 || b.length < 5) return false;
+
+    int i = 0, j = 0, diferencas = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] == b[j]) {
+        i++;
+        j++;
+      } else {
+        diferencas++;
+        if (diferencas > 1) return false;
+        if (a.length > b.length) {
+          i++;
+        } else if (b.length > a.length) {
+          j++;
+        } else {
+          i++;
+          j++;
+        }
+      }
+    }
+    return diferencas + (a.length - i) + (b.length - j) <= 1;
+  }
+
+  bool _validarNomePostoNaNota(String textoOcrNormalizado, String nomePosto) {
+    const palavrasIgnoradas = {
+      'POSTO',
+      'AUTO',
+      'COMBUSTIVEL',
+      'COMBUSTIVEIS',
+      'LTDA',
+      'EIRELI',
+      'SA',
+      'ME',
+      'EPP',
+      'CIA',
+      'REDE',
+      'DE',
+      'DA',
+      'DO',
+      'DOS',
+      'DAS',
+      'E',
+      'A',
+      'O',
+      'EM',
+      'NO',
+      'NA',
+    };
+
+    final String nomeNormalizado = _normalizarTexto(nomePosto);
+    final List<String> palavrasChave = nomeNormalizado
+        .split(' ')
+        .where((p) => p.length >= 3 && !palavrasIgnoradas.contains(p))
+        .toList();
+
+    if (palavrasChave.isEmpty) {
+      return nomeNormalizado.isNotEmpty &&
+          textoOcrNormalizado.contains(nomeNormalizado);
+    }
+
+    final List<String> palavrasNota = textoOcrNormalizado.split(' ');
+
+    return palavrasChave.any(
+      (chave) =>
+          textoOcrNormalizado.contains(chave) ||
+          palavrasNota.any(
+            (palavraNota) => _palavraSemelhante(chave, palavraNota),
+          ),
+    );
+  }
+
+  Future<_ResultadoValidacaoOcr> _validarComprovanteComOCR(
+    String caminhoImagem,
+    String precoDigitado,
+    String nomePostoEsperado,
+  ) async {
     final inputImage = InputImage.fromFilePath(caminhoImagem);
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
     try {
-      final RecognizedText recognizedText = await textRecognizer.processImage(inputImage);
-      String textoLido = recognizedText.text.toUpperCase();
-      await textRecognizer.close();
+      final RecognizedText recognizedText =
+          await textRecognizer.processImage(inputImage);
+      final String textoLido = _normalizarTexto(recognizedText.text);
 
-      // 1. Verifica se é uma nota fiscal (busca palavras-chave)
-      List<String> termosChave = [
-        'CUPOM', 'FISCAL', 'NFC-E', 'DANFE', 'POSTO',
-        'GASOLINA', 'ETANOL', 'DIESEL', 'CNPJ', 'VIA',
-        'CONSUMIDOR', 'LITRO'
+      // 1. Verifica se a imagem possui texto legível de cupom fiscal
+      const List<String> termosChave = [
+        'CUPOM',
+        'FISCAL',
+        'NFCE',
+        'NFC E',
+        'DANFE',
+        'POSTO',
+        'GASOLINA',
+        'ETANOL',
+        'DIESEL',
+        'CNPJ',
+        'VIA',
+        'CONSUMIDOR',
+        'LITRO',
+        'UNIT',
+        'TOTAL',
       ];
 
       int correspondencias = 0;
-      for (var termo in termosChave) {
+      for (final termo in termosChave) {
         if (textoLido.contains(termo)) {
           correspondencias++;
         }
       }
-      
-      bool pareceNotaFiscal = correspondencias >= 2;
 
-      // 2. Verifica se o preço digitado está na nota
-      // Prepara o valor para aceitar tanto formato 5.80 quanto 5,80
-      String precoComPonto = precoDigitado.replaceAll(',', '.');
-      String precoComVirgula = precoDigitado.replaceAll('.', ',');
+      if (textoLido.length < 15 || correspondencias < 2) {
+        return const _ResultadoValidacaoOcr(
+          valido: false,
+          mensagem:
+              'Nota fiscal não reconhecida. Envie uma foto inteira e nítida do cupom.',
+        );
+      }
 
-      bool precoConfere = textoLido.contains(precoComPonto) || textoLido.contains(precoComVirgula);
+      // 2. Verifica se o nome do posto na nota corresponde ao posto selecionado
+      if (!_validarNomePostoNaNota(textoLido, nomePostoEsperado)) {
+        return _ResultadoValidacaoOcr(
+          valido: false,
+          mensagem:
+              'O posto na nota fiscal não corresponde a "$nomePostoEsperado".',
+        );
+      }
 
-      // SÓ VALIDA SE FOR NOTA FISCAL E O PREÇO BATER COM A IMAGEM!
-      return pareceNotaFiscal && precoConfere;
+      // 3. Verifica se o preço digitado está na nota (aceita ponto ou vírgula)
+      final double? valorNumerico =
+          double.tryParse(precoDigitado.trim().replaceAll(',', '.'));
+      final String precoComPonto = valorNumerico != null
+          ? valorNumerico.toStringAsFixed(2)
+          : precoDigitado.trim().replaceAll(',', '.');
+      final String precoComVirgula = precoComPonto.replaceAll('.', ',');
 
+      final bool precoConfere = textoLido.contains(precoComPonto) ||
+          textoLido.contains(precoComVirgula);
+
+      if (!precoConfere) {
+        return _ResultadoValidacaoOcr(
+          valido: false,
+          mensagem:
+              'O valor digitado (R\$ $precoComVirgula) não foi encontrado na nota fiscal.',
+        );
+      }
+
+      return const _ResultadoValidacaoOcr(
+        valido: true,
+        mensagem: 'Posto e preço validados via inteligência artificial ✓',
+      );
     } catch (e) {
-      print('Erro ao processar OCR no ML Kit: $e');
+      debugPrint('Erro ao processar OCR no ML Kit: $e');
+      return const _ResultadoValidacaoOcr(
+        valido: false,
+        mensagem: 'Não foi possível ler a imagem. Tente uma foto mais nítida.',
+      );
+    } finally {
       await textRecognizer.close();
-      return false;
     }
   }
 
   void _abrirModalAtualizarPreco(Combustivel comb) {
-    final controller = TextEditingController(text: comb.preco.toStringAsFixed(2));
+    final controller =
+        TextEditingController(text: comb.preco.toStringAsFixed(2));
     final formKey = GlobalKey<FormState>();
     XFile? imagemComprovante;
     bool carregando = false;
     bool validandoOcr = false;
     bool comprovanteValido = false;
+    String? mensagemOcr;
 
     showDialog(
       context: context,
@@ -81,64 +230,75 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             Future<void> selecionarFoto(ImageSource source) async {
-              // Verifica se o usuário digitou o preço antes de enviar a foto
-              if (controller.text.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Digite o preço primeiro antes de anexar a nota.'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
+              final String precoTexto = controller.text.trim();
+              final double? precoNumero =
+                  double.tryParse(precoTexto.replaceAll(',', '.'));
+
+              if (precoTexto.isEmpty || precoNumero == null || precoNumero <= 0) {
+                setModalState(() {
+                  comprovanteValido = false;
+                  imagemComprovante = null;
+                  mensagemOcr =
+                      'Digite um preço válido antes de anexar a nota fiscal.';
+                });
                 return;
               }
 
               try {
                 final XFile? photo = await _picker.pickImage(
                   source: source,
-                  imageQuality: 50,
-                  maxWidth: 800,
+                  imageQuality: 85,
+                  maxWidth: 1600,
                 );
 
-                if (photo != null) {
+                if (photo == null) {
                   setModalState(() {
-                    validandoOcr = true;
-                  });
-
-                  // Passa o caminho da foto e o preço digitado no campo de texto
-                  bool ehValido = await _validarComprovanteComOCR(photo.path, controller.text);
-
-                  setModalState(() {
-                    validandoOcr = false;
-                    if (ehValido) {
-                      imagemComprovante = photo;
-                      comprovanteValido = true;
-                    } else {
-                      imagemComprovante = null;
-                      comprovanteValido = false;
+                    if (!comprovanteValido) {
+                      mensagemOcr = 'Nenhuma imagem foi selecionada.';
                     }
                   });
-
-                  if (!ehValido && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Comprovante inválido ou preço não encontrado na imagem.'),
-                        backgroundColor: Colors.orange,
-                        duration: Duration(seconds: 4),
-                      ),
-                    );
-                  }
+                  return;
                 }
+
+                setModalState(() {
+                  validandoOcr = true;
+                  mensagemOcr = null;
+                });
+
+                final _ResultadoValidacaoOcr resultado =
+                    await _validarComprovanteComOCR(
+                  photo.path,
+                  precoTexto,
+                  widget.posto.nome,
+                );
+
+                setModalState(() {
+                  validandoOcr = false;
+                  comprovanteValido = resultado.valido;
+                  imagemComprovante = resultado.valido ? photo : null;
+                  mensagemOcr = resultado.mensagem;
+                });
               } catch (e) {
-                print('Erro ao selecionar foto: $e');
-                setModalState(() => validandoOcr = false);
+                debugPrint('Erro ao selecionar foto: $e');
+                setModalState(() {
+                  validandoOcr = false;
+                  comprovanteValido = false;
+                  imagemComprovante = null;
+                  mensagemOcr = 'Erro ao abrir a imagem selecionada.';
+                });
               }
             }
 
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Text('Atualizar ${comb.nome}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: Text(
+                'Atualizar ${comb.nome}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               content: SizedBox(
-                width: MediaQuery.of(context).size.width * 0.8,
+                width: MediaQuery.of(context).size.width * 0.85,
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -153,10 +313,14 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: controller,
-                          enabled: !carregando,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          enabled: !carregando && !validandoOcr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*[\.\,]?\d{0,2}')),
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*[\.\,]?\d{0,2}'),
+                            ),
                           ],
                           decoration: const InputDecoration(
                             labelText: 'Preço por Litro (R\$)',
@@ -164,64 +328,111 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                             border: OutlineInputBorder(),
                           ),
                           onChanged: (val) {
-                            // Se o usuário mudar o preço DEPOIS de anexar a nota, invalida o comprovante atual
-                            if (comprovanteValido) {
+                            if (comprovanteValido || mensagemOcr != null) {
                               setModalState(() {
+                                final bool estavaValidado = comprovanteValido;
                                 imagemComprovante = null;
                                 comprovanteValido = false;
+                                mensagemOcr = estavaValidado
+                                    ? 'Preço alterado. Anexe a nota novamente para validar o novo valor.'
+                                    : null;
                               });
                             }
                           },
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) return 'Informe um valor';
-                            double? parsed = double.tryParse(value.replaceAll(',', '.'));
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Informe um valor';
+                            }
+                            final double? parsed =
+                                double.tryParse(value.replaceAll(',', '.'));
                             if (parsed == null) return 'Valor inválido';
-                            if (parsed <= 0) return 'O valor deve ser maior que zero';
+                            if (parsed <= 0) {
+                              return 'O valor deve ser maior que zero';
+                            }
                             return null;
                           },
                         ),
                         const SizedBox(height: 16),
 
-                        // CONTAINER COMPROVANTE COM VALIDAÇÃO EM TEMPO REAL
+                        // CONTAINER COMPROVANTE COM VALIDAÇÃO E FEEDBACK EM PRIMEIRO PLANO
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: comprovanteValido ? Colors.blue.shade50 : Colors.grey.shade100,
+                            color: comprovanteValido
+                                ? Colors.blue.shade50
+                                : (mensagemOcr != null && !validandoOcr
+                                    ? Colors.red.shade50
+                                    : Colors.grey.shade100),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: comprovanteValido ? const Color(0xFF0052FF) : Colors.grey.shade300,
+                              color: comprovanteValido
+                                  ? const Color(0xFF0052FF)
+                                  : (mensagemOcr != null && !validandoOcr
+                                      ? Colors.red.shade400
+                                      : Colors.grey.shade300),
+                              width: 1.2,
                             ),
                           ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
                                   Icon(
-                                    comprovanteValido ? Icons.verified : Icons.receipt_long,
-                                    color: comprovanteValido ? const Color(0xFF0052FF) : Colors.grey,
+                                    comprovanteValido
+                                        ? Icons.verified
+                                        : (mensagemOcr != null && !validandoOcr
+                                            ? Icons.error_outline
+                                            : Icons.receipt_long),
+                                    color: comprovanteValido
+                                        ? const Color(0xFF0052FF)
+                                        : (mensagemOcr != null && !validandoOcr
+                                            ? Colors.red.shade700
+                                            : Colors.grey),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           validandoOcr
                                               ? 'Analisando documento (OCR)...'
                                               : (comprovanteValido
                                                   ? 'Comprovante Verificado!'
-                                                  : 'Anexar Comprovante (Opcional)'),
+                                                  : (mensagemOcr != null
+                                                      ? 'Falha na Validação do Comprovante'
+                                                      : 'Anexar Comprovante (Opcional)')),
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
-                                            color: comprovanteValido ? const Color(0xFF0052FF) : Colors.black87,
+                                            color: comprovanteValido
+                                                ? const Color(0xFF0052FF)
+                                                : (mensagemOcr != null &&
+                                                        !validandoOcr
+                                                    ? Colors.red.shade800
+                                                    : Colors.black87),
                                           ),
                                         ),
+                                        const SizedBox(height: 2),
                                         Text(
-                                          comprovanteValido
-                                              ? 'Via fiscal validada via inteligência artificial ✔️'
-                                              : 'Envie a foto da via fiscal do posto',
-                                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                          validandoOcr
+                                              ? 'Conferindo posto e valor na nota...'
+                                              : (mensagemOcr ??
+                                                  'Envie a foto da via fiscal do posto'),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: mensagemOcr != null
+                                                ? FontWeight.w600
+                                                : FontWeight.normal,
+                                            color: comprovanteValido
+                                                ? const Color(0xFF003EC4)
+                                                : (mensagemOcr != null &&
+                                                        !validandoOcr
+                                                    ? Colors.red.shade900
+                                                    : Colors.grey.shade700),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -230,9 +441,12 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               ),
                               if (validandoOcr) ...[
                                 const SizedBox(height: 10),
-                                const LinearProgressIndicator(color: Color(0xFF0052FF)),
+                                const LinearProgressIndicator(
+                                  color: Color(0xFF0052FF),
+                                ),
                               ],
-                              if (imagemComprovante != null && !validandoOcr) ...[
+                              if (imagemComprovante != null &&
+                                  !validandoOcr) ...[
                                 const SizedBox(height: 10),
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(8),
@@ -246,24 +460,37 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               ],
                               const SizedBox(height: 8),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
                                 children: [
                                   TextButton.icon(
-                                    icon: const Icon(Icons.camera_alt, size: 18),
-                                    label: const Text('Câmera', style: TextStyle(fontSize: 12)),
+                                    icon:
+                                        const Icon(Icons.camera_alt, size: 18),
+                                    label: const Text(
+                                      'Câmera',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                     onPressed: (carregando || validandoOcr)
                                         ? null
-                                        : () => selecionarFoto(ImageSource.camera),
+                                        : () =>
+                                            selecionarFoto(ImageSource.camera),
                                   ),
                                   TextButton.icon(
-                                    icon: const Icon(Icons.photo_library, size: 18),
-                                    label: const Text('Galeria', style: TextStyle(fontSize: 12)),
+                                    icon: const Icon(
+                                      Icons.photo_library,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Galeria',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                     onPressed: (carregando || validandoOcr)
                                         ? null
-                                        : () => selecionarFoto(ImageSource.gallery),
+                                        : () =>
+                                            selecionarFoto(ImageSource.gallery),
                                   ),
                                 ],
-                              )
+                              ),
                             ],
                           ),
                         ),
@@ -274,11 +501,17 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: carregando ? null : () => Navigator.pop(context),
-                  child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+                  onPressed:
+                      carregando ? null : () => Navigator.pop(context),
+                  child: const Text(
+                    'Cancelar',
+                    style: TextStyle(color: Colors.grey),
+                  ),
                 ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0052FF)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0052FF),
+                  ),
                   onPressed: (carregando || validandoOcr)
                       ? null
                       : () async {
@@ -287,9 +520,12 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               carregando = true;
                             });
 
-                            double novoPreco = double.parse(controller.text.replaceAll(',', '.'));
+                            final double novoPreco = double.parse(
+                              controller.text.replaceAll(',', '.'),
+                            );
 
-                            bool sucesso = await PostoService.atualizarPreco(
+                            final bool sucesso =
+                                await PostoService.atualizarPreco(
                               postoId: widget.posto.id,
                               combustivelId: comb.id,
                               preco: novoPreco,
@@ -317,7 +553,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               } else {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
-                                    content: Text('Erro ao salvar preço no servidor.'),
+                                    content: Text(
+                                      'Erro ao salvar preço no servidor.',
+                                    ),
                                     backgroundColor: Colors.red,
                                   ),
                                 );
@@ -329,9 +567,15 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
                         )
-                      : const Text('Salvar', style: TextStyle(color: Colors.white)),
+                      : const Text(
+                          'Salvar',
+                          style: TextStyle(color: Colors.white),
+                        ),
                 ),
               ],
             );
@@ -369,7 +613,11 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(Icons.location_on_outlined, size: 16, color: Colors.grey),
+                const Icon(
+                  Icons.location_on_outlined,
+                  size: 16,
+                  color: Colors.grey,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -389,16 +637,22 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(width: 16),
-                const Icon(Icons.near_me_outlined, size: 16, color: Colors.green),
+                const Icon(
+                  Icons.near_me_outlined,
+                  size: 16,
+                  color: Colors.green,
+                ),
                 const SizedBox(width: 4),
                 Text(
                   '${widget.distanciaKm.toStringAsFixed(1)} km',
-                  style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: Colors.green,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 24),
-
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -413,8 +667,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            ...widget.posto.combustiveis.map((c) => _buildCardPreco(c)).toList(),
-
+            ...widget.posto.combustiveis.map((c) => _buildCardPreco(c)),
             const SizedBox(height: 24),
             const Text(
               'Informações',
@@ -438,7 +691,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0052FF),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 icon: const Icon(Icons.navigation, color: Colors.white),
                 label: const Text(
@@ -449,7 +704,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                   Navigator.pop(context, widget.posto);
                 },
               ),
-            )
+            ),
           ],
         ),
       ),
@@ -457,7 +712,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
   }
 
   Widget _buildCardPreco(Combustivel comb) {
-    bool emQueda = comb.variacao <= 0;
+    final bool emQueda = comb.variacao <= 0;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -483,16 +738,29 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(comb.nome, style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                      Text(
+                        comb.nome,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 13,
+                        ),
+                      ),
                       if (comb.verificado) ...[
                         const SizedBox(width: 6),
-                        const Icon(Icons.verified, size: 16, color: Color(0xFF0052FF)),
-                      ]
+                        const Icon(
+                          Icons.verified,
+                          size: 16,
+                          color: Color(0xFF0052FF),
+                        ),
+                      ],
                     ],
                   ),
                   Text(
                     'R\$ ${comb.preco.toStringAsFixed(2)}',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -514,11 +782,14 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: const Icon(Icons.edit_outlined, color: Color(0xFF0052FF)),
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: Color(0xFF0052FF),
+                  ),
                   onPressed: () => _abrirModalAtualizarPreco(comb),
                 ),
               ],
-            )
+            ),
           ],
         ),
       ),
