@@ -3,13 +3,13 @@ import 'package:http/http.dart' as http;
 import '../models/posto_model.dart';
 
 class PostoService {
-  static const String baseUrl = 'http://192.168.0.111:3000/api';
+  static const String baseUrl = 'https://gasolina-facil-api.onrender.com/api';
 
   static Future<List<Posto>> buscarPostos() async {
     try {
       final response = await http
           .get(Uri.parse('$baseUrl/postos'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 60));
 
       if (response.statusCode == 200) {
         List<dynamic> body = jsonDecode(response.body);
