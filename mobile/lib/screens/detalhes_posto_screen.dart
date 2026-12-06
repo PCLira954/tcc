@@ -179,7 +179,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
         );
       }
 
-      // 3. Verifica se o preço digitado está na nota (aceita ponto ou vírgula)
+      // 3. Verifica se o preço digitado está na nota (tolera espaços ao redor da vírgula/ponto)
       final double? valorNumerico =
           double.tryParse(precoDigitado.trim().replaceAll(',', '.'));
       final String precoComPonto = valorNumerico != null
@@ -187,8 +187,20 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
           : precoDigitado.trim().replaceAll(',', '.');
       final String precoComVirgula = precoComPonto.replaceAll('.', ',');
 
-      final bool precoConfere = textoLido.contains(precoComPonto) ||
+      final List<String> partesPreco = precoComPonto.split('.');
+      bool precoConfere = textoLido.contains(precoComPonto) ||
           textoLido.contains(precoComVirgula);
+
+      if (!precoConfere && partesPreco.length == 2) {
+        final RegExp regexPreco = RegExp(
+          r'\b' +
+              RegExp.escape(partesPreco[0]) +
+              r'[\s,\.]+' +
+              RegExp.escape(partesPreco[1]) +
+              r'\d?\b',
+        );
+        precoConfere = regexPreco.hasMatch(textoLido);
+      }
 
       if (!precoConfere) {
         return _ResultadoValidacaoOcr(
@@ -226,9 +238,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) {
+      builder: (dialogContext) {
         return StatefulBuilder(
-          builder: (context, setModalState) {
+          builder: (dialogContext, setModalState) {
             Future<void> selecionarFoto(ImageSource source) async {
               final String precoTexto = controller.text.trim();
               final double? precoNumero =
@@ -298,7 +310,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               content: SizedBox(
-                width: MediaQuery.of(context).size.width * 0.85,
+                width: MediaQuery.of(dialogContext).size.width * 0.85,
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -501,8 +513,9 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      carregando ? null : () => Navigator.pop(context),
+                  onPressed: carregando
+                      ? null
+                      : () => Navigator.pop(dialogContext),
                   child: const Text(
                     'Cancelar',
                     style: TextStyle(color: Colors.grey),
@@ -532,34 +545,36 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                               caminhoImagem: imagemComprovante?.path,
                             );
 
-                            if (context.mounted) {
-                              Navigator.pop(context);
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
 
-                              if (sucesso) {
-                                setState(() {
-                                  comb.preco = novoPreco;
-                                  comb.verificado = comprovanteValido;
-                                });
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      comprovanteValido
-                                          ? 'Preço salvo com Selo Verificado! 🏅'
-                                          : 'Preço atualizado com sucesso!',
-                                    ),
-                                    backgroundColor: Colors.green,
+                            if (!mounted) return;
+
+                            if (sucesso) {
+                              setState(() {
+                                comb.preco = novoPreco;
+                                comb.verificado = comprovanteValido;
+                              });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    comprovanteValido
+                                        ? 'Preço salvo com Selo Verificado! 🏅'
+                                        : 'Preço atualizado com sucesso!',
                                   ),
-                                );
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Erro ao salvar preço no servidor.',
-                                    ),
-                                    backgroundColor: Colors.red,
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Erro ao salvar preço no servidor.',
                                   ),
-                                );
-                              }
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
                             }
                           }
                         },
