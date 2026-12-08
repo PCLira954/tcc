@@ -123,10 +123,134 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
     );
   }
 
+  bool _validarCombustivelNaNota(
+    String textoOcrNormalizado,
+    String combustivelEsperado,
+  ) {
+    final String tipo = _normalizarTexto(combustivelEsperado);
+
+    // 1. Gasolina Comum
+    if (tipo.contains('COMUM')) {
+      const List<String> termosComum = [
+        'GASOLINA COMUM',
+        'GAS. COMUM',
+        'GAS COMUM',
+        'GASOLINA C',
+        'GAS. C',
+        'GAS C',
+        'GASOLINA TIPO C',
+        'GASOLINA COM',
+        'GAS. COM',
+        'GAS COM',
+      ];
+
+      if (termosComum.any((termo) => textoOcrNormalizado.contains(termo))) {
+        return true;
+      }
+
+      // Fallback: se o cupom trouxer apenas "GASOLINA", aceita somente se não houver indício de aditivada
+      const List<String> indiciosAditivada = [
+        'ADITIVADA',
+        'ADIT',
+        'V POWER',
+        'VPOWER',
+        'GRID',
+        'DT CLEAN',
+        'DTCLEAN',
+        'OCTAPRO',
+        'DURAMAIS',
+        'PODIUM',
+        'PREMIUM',
+      ];
+
+      final bool temGasolina = textoOcrNormalizado.contains('GASOLINA');
+      final bool temAditivada =
+          indiciosAditivada.any((termo) => textoOcrNormalizado.contains(termo));
+
+      return temGasolina && !temAditivada;
+    }
+
+    // 2. Gasolina Aditivada
+    if (tipo.contains('ADITIVADA')) {
+      const List<String> termosAditivada = [
+        'GASOLINA ADITIVADA',
+        'GAS. ADITIVADA',
+        'GAS ADITIVADA',
+        'GASOLINA ADIT',
+        'GAS. ADIT',
+        'GAS ADIT',
+        'GASOLINA C ADIT',
+        'GAS. C ADIT',
+        'GAS C ADIT',
+        'ADITIVADA',
+        'ADIT.',
+        'V POWER',
+        'VPOWER',
+        'GRID',
+        'DT CLEAN',
+        'DTCLEAN',
+        'OCTAPRO',
+        'DURAMAIS',
+        'PODIUM',
+        'PREMIUM',
+      ];
+
+      return termosAditivada.any((termo) => textoOcrNormalizado.contains(termo));
+    }
+
+    // 3. Etanol
+    if (tipo.contains('ETANOL')) {
+      const List<String> termosEtanol = [
+        'ETANOL',
+        'ETAN.',
+        'ETAN ',
+        'ALCOOL',
+        'AEHC', // Álcool Etílico Hidratado Combustível
+      ];
+
+      return termosEtanol.any((termo) => textoOcrNormalizado.contains(termo));
+    }
+
+    // 4. Diesel S10 (ou Diesel)
+    if (tipo.contains('DIESEL')) {
+      if (tipo.contains('S10') || tipo.contains('S 10')) {
+        const List<String> termosDieselS10 = [
+          'DIESEL S10',
+          'DIESEL S 10',
+          'DIESEL S.10',
+          'DIESEL B S10',
+          'DIESEL B S 10',
+          'DIESEL BS10',
+          'OLEO DIESEL S10',
+          'OLEO DIESEL S 10',
+          'OLEO DIESEL B S10',
+          'OLEO DIESEL B S 10',
+          'EVOLUX DIESEL',
+          'S10 EVOLUX',
+        ];
+
+        if (termosDieselS10
+            .any((termo) => textoOcrNormalizado.contains(termo))) {
+          return true;
+        }
+
+        return textoOcrNormalizado.contains('DIESEL') &&
+            (textoOcrNormalizado.contains('S10') ||
+                textoOcrNormalizado.contains('S 10') ||
+                textoOcrNormalizado.contains('S.10'));
+      }
+
+      return textoOcrNormalizado.contains('DIESEL');
+    }
+
+    return textoOcrNormalizado.contains(tipo);
+  }
+
   Future<_ResultadoValidacaoOcr> _validarComprovanteComOCR(
     String caminhoImagem,
     String precoDigitado,
     String nomePostoEsperado,
+    String combustivelEsperado,
   ) async {
     final inputImage = InputImage.fromFilePath(caminhoImagem);
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
@@ -146,6 +270,8 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
         'POSTO',
         'GASOLINA',
         'ETANOL',
+        'ALCOOL',
+        'AEHC',
         'DIESEL',
         'CNPJ',
         'VIA',
@@ -179,7 +305,16 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
         );
       }
 
-      // 3. Verifica se o preço digitado está na nota (tolera espaços ao redor da vírgula/ponto)
+      // 3. Verifica se o tipo de combustível na nota corresponde ao selecionado
+      if (!_validarCombustivelNaNota(textoLido, combustivelEsperado)) {
+        return _ResultadoValidacaoOcr(
+          valido: false,
+          mensagem:
+              'O combustível na nota fiscal não corresponde a "$combustivelEsperado".',
+        );
+      }
+
+      // 4. Verifica se o preço digitado está na nota (tolera espaços ao redor da vírgula/ponto)
       final double? valorNumerico =
           double.tryParse(precoDigitado.trim().replaceAll(',', '.'));
       final String precoComPonto = valorNumerico != null
@@ -212,7 +347,8 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
 
       return const _ResultadoValidacaoOcr(
         valido: true,
-        mensagem: 'Posto e preço validados via inteligência artificial ✓',
+        mensagem:
+            'Posto, combustível e preço validados via inteligência artificial ✓',
       );
     } catch (e) {
       debugPrint('Erro ao processar OCR no ML Kit: $e');
@@ -282,6 +418,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                   photo.path,
                   precoTexto,
                   widget.posto.nome,
+                  comb.nome,
                 );
 
                 setModalState(() {
@@ -430,7 +567,7 @@ class _DetalhesPostoScreenState extends State<DetalhesPostoScreen> {
                                         const SizedBox(height: 2),
                                         Text(
                                           validandoOcr
-                                              ? 'Conferindo posto e valor na nota...'
+                                              ? 'Conferindo posto, combustível e valor na nota...'
                                               : (mensagemOcr ??
                                                   'Envie a foto da via fiscal do posto'),
                                           style: TextStyle(
